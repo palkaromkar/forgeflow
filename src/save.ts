@@ -1,0 +1,23 @@
+import { DEFAULT_CUSTOM, configure, setCustom, type Config, type Custom, type Mode, type Plan, type Rule, type Sim, type StationId, type Tools } from './engine.ts';
+
+export type Clock = 'pause' | 'half' | 'live';
+export interface Round { rule?: Rule | null; round: number; tools: Tools; cap: number; profit: number; lead: number | null; wip: number; onTime: number; rty: number; stars: boolean[] }
+/** The round waiting for its weekly plan to be locked. */
+export interface Next { tools: Tools; cap: number; round: number; rounds: Round[]; hands?: StationId | null; rule?: Rule | null }
+export type Screen = 'home' | 'setup' | 'settings' | 'plan' | 'play' | 'debrief';
+export interface Save { v: 1; best: Record<number, { profit: number; stars: number }>; contract: number; T: number; clock: Clock; muted: boolean; rounds: Round[]; modes: Partial<Record<StationId, Mode>>; screen: Screen; sim: Sim | null; custom: Custom; cfg: Config; rule: Rule; rules: Partial<Record<StationId, Rule>>; plan: Plan | null; next: Next | null }
+export const KEY = 'forgeflow-v1';
+export const fresh: Save = { v: 1, best: {}, contract: 0, T: 180, clock: 'pause', muted: false, rounds: [], modes: { lathe: 'hands', qc: 'auto', forge: 'auto', cast: 'auto', weld: 'auto' }, screen: 'home', sim: null, custom: DEFAULT_CUSTOM, cfg: {}, rule: 'fifo', rules: {}, plan: null, next: null };
+
+/** Turn saved text back into a game. Anything unreadable starts fresh, and older saves keep their stars and settings. */
+export function restore(text: string | null): Save {
+  try {
+    const s = JSON.parse(text ?? 'null'); if (s?.v !== 1) return { ...fresh };
+    // A shift saved by an older version may lack totals that the screens now read, so only its results carry over.
+    if (s.sim && !('asm' in (s.sim.st ?? {}) && s.sim.m?.meas && s.sim.m?.scrapBy)) Object.assign(s, { sim: null, rounds: [], screen: 'setup' });
+    if (s.screen === 'plan' && !s.next) s.screen = 'setup';
+    if (s.custom) setCustom(s.custom);
+    if (s.cfg) configure(s.cfg);
+    return { ...fresh, ...s };
+  } catch { return { ...fresh }; }
+}

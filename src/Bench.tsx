@@ -7,10 +7,13 @@ import { beep } from './sound.ts';
 export type Result = Partial<Unit>;
 type Play = { sim: Sim; unit: Unit; done: (r: Result, note: string, tone: 'ok' | 'warn' | 'bad' | 'info') => void };
 
+let frozen = false;
+/** Stops every bench while the shift is paused. */
+export const freeze = (on: boolean) => { frozen = on; };
 /** Runs `fn(dt)` every frame and re-renders. */
 function useLoop(fn: (dt: number) => void) {
   const f = useRef(fn), [, set] = useState(0); f.current = fn;
-  useEffect(() => { let id = 0, last = performance.now(); const go = (t: number) => { f.current(Math.min(0.05, (t - last) / 1000)); last = t; set(n => n + 1); id = requestAnimationFrame(go); }; id = requestAnimationFrame(go); return () => cancelAnimationFrame(id); }, []);
+  useEffect(() => { let id = 0, last = performance.now(); const go = (t: number) => { if (!frozen) f.current(Math.min(0.05, (t - last) / 1000)); last = t; set(n => n + 1); id = requestAnimationFrame(go); }; id = requestAnimationFrame(go); return () => cancelAnimationFrame(id); }, []);
 }
 /** Press-and-hold with mouse, touch or the space bar. */
 function useHold(tap?: () => void) {
@@ -225,7 +228,7 @@ export default function Bench({ sim, id, clock, onSubmit, onNext, onClose, onAut
   // Keep showing the finished part until the player moves on.
   if (!res) held.current = m.phase === 'ready' && live && m.downLeft <= 0 ? { id: live.id * 2 + (live.reworked ? 1 : 0), unit: live } : null;
   const h = held.current, upstream = sim.units.some(u => routeOf(u).indexOf(id) > u.step);
-  useEffect(() => { ref.current?.focus(); onNext(); const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  useEffect(() => { ref.current?.focus(); onNext(); }, []);
   const next = onItsWay(sim, id) && !sim.over;
   return <div className="absolute inset-0 z-20 grid place-items-center p-3 overflow-y-auto" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}>
     <div ref={ref} tabIndex={-1} role="dialog" aria-label={`${STATIONS[id].name} workbench`} className="w-full max-w-[760px] rounded-2xl bg-white shadow-xl overflow-hidden" style={{ outline: 'none' }}>

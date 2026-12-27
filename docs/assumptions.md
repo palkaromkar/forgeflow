@@ -57,7 +57,7 @@ Reported in conversation by one mid-sized shop in India, December 2026. Compared
 | Changeovers run from a few minutes to almost half an hour | Changeover grows with the part: half the usual time for a bushing, 2.25 times for a complex custom part. That is a spread of about 4.5 to 1. The real one is wider. |
 | A complex part can take a few hours, including CAD, tolerance and CNC programming work | "Complex" custom parts take twice a typical part's time. The real gap is far larger and would not fit a three-minute shift. Design and programming time is not modelled. |
 | Due date decides mostly, and sometimes customers who pay a premium | New queue rule: premium, then due date. Rush orders pay 25% more, which is an estimate and can be changed in Settings. |
-| Weekly planning: next week is almost fixed, the week after is flexible | Firm orders show 45 s before they arrive. Rush orders still arrive unannounced. |
+| Weekly planning: next week is almost fixed, the week after is flexible | "Weekly plan" contract: firm orders must start this week, flexible ones can wait. A waiting part costs four times the normal holding rate there, because a minute stands for a day (an estimate). In other contracts: Firm orders show 45 s before they arrive. Rush orders still arrive unannounced. |
 | Time per part depends on complexity. A skilled worker makes a small bushing within a minute. | Each part has a time factor, from 0.6 for a bushing to 1.2 for a valve body. The bushing being quick comes from the shop. The other factors are estimates. |
 | Order sizes vary. Simple orders can ship the same day, depending on capacity and backlog. | Already so: every order ships within the shift if the queues allow it. |
 | Almost 5% of parts scrapped, but under 1% on some | "Shop in India" in Settings sets every bay to 1% defects and gives each part its own risk, from 0.1 for a bushing to 1.7 for a valve body. Overall it scraps about 5%, and simple parts under 1%. Which parts are easy or hard is an estimate. The Training default scraps about 12%. |
@@ -66,6 +66,7 @@ Reported in conversation by one mid-sized shop in India, December 2026. Compared
 
 - **Gear shaft:** real ones also need [teeth cut, heat treatment and grinding](https://www.wikipedia.org/wiki/Gear_manufacturing). The game stops at turning.
 - **Queue order:** five rules: first in, earliest due date, premium then due date, shortest job, same setup. Grouping by setup saves changeovers but can hurt due dates ([trade-off](https://akturk.bilkent.edu.tr/ie573/lot1.pdf)), and the game shows the same. "Shortest job" means the order with the least work left at that bay.
+- **Weekly capacity:** an order's whole workload counts on the day it starts, although it may run into the next. The 85% warning is a rule of thumb.
 - **Estimates:** cycle times, changeover length, prices, the 30% late penalty, holding cost, breakdown timing, and the effect of poka-yoke and TPM.
 
 Every number above can be changed on the Settings page, apart from the 4 s cold-strike penalty, defect types and how fast parts are carried.

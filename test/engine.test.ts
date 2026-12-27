@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
+import { restore, fresh } from '../src/save.ts';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, GLOBAL, PRESETS, cycleFor, WORK, setupFor } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
 const all = { flow: true, kanban: true, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
@@ -155,6 +158,29 @@ test('the real shop setting scraps about 5%, and under 1% on simple parts', () =
   configure(REAL_SHOP); let scrap = 0, done = 0; for (let contract = 0; contract < 8; contract++) for (let seed = 1; seed < 40; seed++) { const s = run({ contract, seed }); scrap += s.m.scrapped; done += s.m.scrapped + s.m.shipped; }
   let simple = 0, made = 0; for (const contract of [0, 5]) for (let seed = 1; seed < 40; seed++) { const s = run({ contract, seed }); for (const p of ['bushing', 'plate'] as const) { simple += s.m.scrapBy[p] ?? 0; made += (s.m.scrapBy[p] ?? 0) + s.orders.reduce((n, o) => n + (o.part === p ? o.good : 0), 0); } }
   configure({}); const share = scrap / done; assert.ok(share > 0.04 && share < 0.06, `${share}`); assert.ok(made > 500 && simple / made < 0.01, `${simple} of ${made}`);
+});
+test('a weekly plan starts each order on its day, leaves out postponed ones and always adds the rush order', () => {
+  const book = CONTRACTS[WEEK].book!, plan: Plan = book.map((j, i) => (j.rush || j.flex ? null : i % 3)), s = createSim({ contract: WEEK, seed: 3, plan }), started: Record<number, number> = {};
+  assert.equal(s.T, 5 * DAY); assert.equal(s.orders.length, plan.filter(d => d !== null).length + 1);
+  while (!s.over) { for (const o of s.orders) if (o.rel !== null && !(o.id in started)) started[o.id] = s.t; step(s); }
+  for (const o of s.orders) if (o.rush) assert.equal(o.rel, null, 'rush waits for the player'); else assert.ok(Math.abs(started[o.id] - plan[o.id - 1]! * DAY) < 0.31);
+});
+test('the forecast has no bad luck, and levelling the week beats starting it all on Monday', () => {
+  const book = CONTRACTS[WEEK].book!, all: Plan = book.map(j => (j.rush ? null : 0)), good = suggestPlan(WEEK), f = forecast(WEEK, good), calm = run({ contract: WEEK, plan: good, calm: true });
+  assert.equal(calm.m.scrapped + calm.m.reworked, 0); assert.ok(calm.orders.every(o => !o.rush));
+  good.forEach((d, i) => { if (d !== null) assert.ok(f[i + 1] !== undefined && dayOf(f[i + 1]!) < book[i].due, `line ${i} late in its own forecast`); });
+  const mean = (plan: Plan) => { let n = 0; for (let seed = 1; seed <= 20; seed++) n += report(run({ contract: WEEK, seed, plan })).profit / 20; return n; };
+  assert.ok(mean(good) > mean(all) + 300); assert.equal(goalOf(WEEK, 360), goalOf(WEEK, 180));
+  assert.ok(Math.max(...dayLoad(WEEK, all).lathe) > 2);
+});
+test('saves: junk starts fresh, old saves keep their stars, and a new save comes back whole', () => {
+  for (const t of [null, '', '{', '[]', '{"v":9}']) assert.deepEqual(restore(t), fresh);
+  const old = restore(JSON.stringify({ v: 1, best: { 0: { profit: 900, stars: 3 } }, screen: 'play', sim: { st: { asm: {} }, m: {} } })); assert.equal(old.best[0].stars, 3); assert.equal(old.sim, null); assert.equal(old.screen, 'setup');
+  const now = JSON.stringify({ ...fresh, contract: WEEK, screen: 'play', plan: suggestPlan(WEEK), sim: run({ contract: WEEK }) }); assert.equal(JSON.stringify(restore(now)), now);
+});
+test('only the platform file touches the device, and nothing loads from the network', () => {
+  for (const f of readdirSync(new URL('../src', import.meta.url))) { const t = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'); if (f !== 'platform.ts') assert.ok(!/localStorage|navigator\.|visibilitychange/.test(t), f); assert.ok(!/https?:\/\//.test(t), f); }
+  assert.ok(!/https?:\/\//.test(readFileSync(new URL('../index.html', import.meta.url), 'utf8')));
 });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }

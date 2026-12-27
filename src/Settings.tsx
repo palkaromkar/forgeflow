@@ -35,7 +35,7 @@ const GROUPS: [string, string, string[]][] = [
 const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
 
 export default function Settings({ cfg, rule, onChange, onRule, onClose }: { cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onClose: () => void }) {
-  const top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  const top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); }, []);
   const set = (id: string, v: number | null) => { const n = { ...cfg }; if (v === null) delete n[id]; else n[id] = v; onChange(n); };
   const num = (id: string) => <Num key={id} id={id} cfg={cfg} set={set} />, H = 'text-[19px] font-extrabold', th = 'text-[13px] font-bold text-mute text-right leading-tight', any = Object.keys(cfg).length > 0 || rule !== 'fifo';
   const parts = (Object.keys(PARTS) as PartId[]).filter(p => p !== 'custom');

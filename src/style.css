@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* Bundled, so the game needs no network. */
+@font-face { font-family: 'Plus Jakarta Sans'; font-display: swap; font-weight: 200 800; src: url('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-display: swap; font-weight: 200 800; src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2'); }
 @theme {
   --font-sans: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -8,11 +11,15 @@
 }
 :root { color-scheme: light; }
 html, body, #root { height: 100%; margin: 0; }
-body { background: #a7d489; color: #182230; font-size: 15px; line-height: 1.45; overflow: hidden; }
+/* Keep clear of notches and home bars. The meadow colour of the page shows behind them. */
+#root { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+body { background: #a7d489; color: #182230; font-size: 15px; line-height: 1.45; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+button, .btn, .pill { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+input { font-size: 16px; }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-line); background: #fff; color: var(--color-ink); cursor: pointer; }
-.btn:hover { background: #f1f5f9; } .btn:disabled { opacity: .5; cursor: default; }
-.btn.go { background: var(--color-cobalt); border-color: var(--color-cobalt); color: #fff; } .btn.go:hover { background: #1a5fc4; }
+@media (hover: hover) { .btn:hover { background: #f1f5f9; } .btn.go:hover { background: #1a5fc4; } } .btn:disabled { opacity: .5; cursor: default; }
+.btn.go { background: var(--color-cobalt); border-color: var(--color-cobalt); color: #fff; }
 .pill { background: rgba(255,255,255,.94); border-radius: 14px; box-shadow: 0 2px 10px rgba(24,34,48,.16); }
 .seg { display: inline-flex; background: #e4eaf1; border-radius: 12px; padding: 3px; }
 .seg button { min-height: 40px; padding: 0 13px; border-radius: 9px; font-weight: 700; font-size: 14px; color: var(--color-mute); cursor: pointer; }

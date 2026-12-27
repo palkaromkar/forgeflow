@@ -11,7 +11,10 @@ Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spe
 | `src/Tolerance.tsx` | Part drawings, magnified limits, fit diagram and QC charts |
 | `src/Bench.tsx` | Six hands-on workbenches and the changeover view |
 | `src/Vsm.tsx` | Value stream map with the standard symbols |
-| `src/App.tsx` | Setup, shift, debrief, saving |
+| `src/Plan.tsx` | Weekly plan: order book, capacity grid, plan against actual |
+| `src/App.tsx` | Setup, shift, debrief |
+| `src/save.ts` | Save format and loading older saves |
+| `src/platform.ts` | The only file that touches the device: storage, vibration, background, back button |
 
 Cycle times, prices, defect rates and targets are our own balancing values, not from the documents.
 
@@ -34,6 +37,11 @@ Players can also build their own route. `setCustom` turns it into a part and a c
 Routes live in `PARTS`, contracts in `CONTRACTS`, bay positions in `LAYOUTS` and timings in `TIMES`, all in `src/engine.ts`.
 
 QC is automatic: it inspects every part and sorts it to the truck, rework or scrap.
+
+## Weekly plan
+The player gives each order a start day, locks the plan and runs five one-minute days. Planned orders release themselves. A rush order and a lathe breakdown are never in the forecast. `suggestPlan`, `dayLoad` and `forecast` in the engine do the maths.
+
+Android and iOS packaging: [docs/mobile.md](docs/mobile.md).
 
 ## Lean tools
 One-piece flow, Kanban, Jidoka, SMED, poka-yoke, TPM, cell layout and heijunka. Round 2 allows two, round 3 allows four. The debrief ranks them by replaying the same shift on Auto-Run with each tool added.
