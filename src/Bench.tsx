@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFECTS, PARTS, routeOf, POS_TOL, STATIONS, TIMES, WIN, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
+import { DEFECTS, PARTS, routeOf, POS_TOL, STATIONS, TIMES, WIN, isAluminium, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
 import { PartIcon, PartShape, PART_COLOUR } from './Campus.tsx';
 import { beep } from './sound.ts';
 
@@ -120,10 +120,11 @@ const Gauge = ({ v, a, b, colour, text = ['Slow', 'Tap or hold to keep the marke
 
 /* ---------- Welding: hold the travel speed along the seam ---------- */
 function Weld({ unit, sim, done }: Play) {
-  const [lo, hi] = WIN.weld;
+  // Lincoln Electric C4.200: steel, 1/4 in fillet on 5/16 in plate (p. 68). Aluminium, plate up to 1/4 in (p. 77).
+  const al = isAluminium(unit.part), [lo, hi] = al ? WIN.weldAl : WIN.weld, top = al ? 45 : 30, pace = top / 30;
   const s = useRef({ v: 0, x: 0, time: 0, bad: 0, bead: [] as number[], over: false, started: false }).current, hold = useHold(() => { s.started = true; });
   useLoop(dt => {
-    if (s.over || !s.started) return; s.v = Math.max(3, Math.min(30, s.v + (hold.on.current ? 15 : -13) * dt)); s.x += s.v * 0.0105 * dt; s.time += dt;
+    if (s.over || !s.started) return; s.v = Math.max(3, Math.min(top, s.v + (hold.on.current ? 15 : -13) * pace * dt)); s.x += (s.v / pace) * 0.0105 * dt; s.time += dt;
     if (s.time > 1.2 && (s.v < (sim.tools.poka ? lo - 2 : lo) || s.v > (sim.tools.poka ? hi + 2 : hi))) s.bad += dt; if (s.x * 60 > s.bead.length) s.bead.push(s.v);
     if (s.x >= 1) { s.over = true; const share = s.bad / s.time, bad = share > 0.32; done({ defect: bad ? 'fusion' : null }, sim.tools.jidoka ? (bad ? '◆ Lack of fusion found at the source.' : '● Full fusion.') : `Seam closed. ${Math.round(share * 100)}% was outside the speed window. ${bad ? 'The root may not have fused.' : 'It looks solid.'}`, bad ? 'info' : 'ok'); }
   });
@@ -131,8 +132,8 @@ function Weld({ unit, sim, done }: Play) {
   return <>
     <Stage label="Welding torch moving along a seam"><path d="M40 100L600 100 600 60 40 60z" fill="#b8c4d2" /><path d="M40 104L600 104 600 176 40 176z" fill="#9aa9bb" /><line x1="70" x2="570" y1="102" y2="102" stroke="#334155" strokeWidth="3" strokeDasharray="8 6" />{s.bead.map((v, i) => <ellipse key={i} cx={70 + (i / 60) * 500} cy="102" rx="6.5" ry={v < lo ? 15 : v > hi ? 5 : 10} fill={v >= lo && v <= hi ? '#64748b' : '#8a6a5a'} stroke="#475569" />)}
       {s.started && !s.over && <g className="arc"><circle cx={X} cy="102" r="32" fill="#a78bfa" opacity=".45" /><circle cx={X} cy="102" r="10" fill="#fff" /></g>}<path d={`M${X + 4} 94l30 -44 16 11 -34 42z`} fill="#334155" /><path d={`M${X + 42} 54Q${X + 80} 6 ${X + 150} -6`} stroke="#7c3aed" strokeWidth="9" fill="none" /></Stage>
-    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Travel speed, hold ${lo} to ${hi} IPM`} v={`${s.v.toFixed(1)} IPM`} good={s.started ? s.v >= lo && s.v <= hi : null} /><Read k="Shielding gas" v="26 CFH" /><Read k="Seam" v={`${Math.min(100, Math.round(s.x * 100))}%`} /></div>
-    <div className="px-4 pt-2"><Gauge v={s.v / 30} a={lo / 30} b={hi / 30} colour="#a78bfa" /></div><Row><HoldButton bind={hold.bind} colour="#6d28d9">Hold to speed up</HoldButton></Row></>;
+    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Travel speed, hold ${lo} to ${hi} IPM`} v={`${s.v.toFixed(1)} IPM`} good={s.started ? s.v >= lo && s.v <= hi : null} /><Read k="Metal" v={al ? 'Aluminium' : 'Steel'} /><Read k="Shielding gas" v={al ? 'Argon, 40 CFH' : '90/10 Ar/CO₂, 40 CFH'} /><Read k="Seam" v={`${Math.min(100, Math.round(s.x * 100))}%`} /></div>
+    <div className="px-4 pt-2"><Gauge v={s.v / top} a={lo / top} b={hi / top} colour="#a78bfa" /></div><Row><HoldButton bind={hold.bind} colour="#6d28d9">Hold to speed up</HoldButton></Row></>;
 }
 
 /* ---------- VMC: probe the work zero, then hold chip load through the pocket ---------- */

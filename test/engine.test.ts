@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN } from '../src/engine.ts';
+import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
 const all = { flow: true, kanban: true, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
 
@@ -123,6 +123,7 @@ test('settings change the shift, move the targets and go back to the defaults', 
   configure({ cap: 3 }); assert.ok(!isChanged()); assert.equal(createSim({ contract: 0 }).cap, 3);
   configure({}); assert.equal(JSON.stringify([STATIONS, PARTS, WIN]), before); assert.deepEqual(CONTRACTS.map((_, i) => targetOf(i)), targets); assert.deepEqual(run({ contract: 3, seed: 5 }), shift);
 });
+test('castings weld as aluminium, everything else as steel', () => { assert.ok(isAluminium('valve')); assert.ok(!isAluminium('bracket')); assert.ok(WIN.weldAl[0] > WIN.weld[1]); setCustom({ name: 'x', route: ['cast', 'weld'], demand: 'low' }); assert.ok(isAluminium('custom')); setCustom(DEFAULT_CUSTOM); assert.ok(!isAluminium('custom')); });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }
   configure({}); assert.equal(compareRules(run({ contract: 1, seed: 3 })).length, 4);

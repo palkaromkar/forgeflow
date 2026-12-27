@@ -106,7 +106,7 @@ const distance = (s: Sim, a: string, b: string) => pathOf(s, a, b).reduce((n, p,
 export const LEDGER = { late: 0.3, holding: 2.5, fluid: 0.15 };
 export const TIMES = { speed: 2.8, cellSpeed: 4.2, pallet: 3, metres: 2, setupHands: 4, setupAuto: 8, smed: 0.45, dress: 3, down: 12, wear: 7, poka: 0.35, tpm: 0.4, cap: 2 };
 /** Good process windows for the hands-on benches: °C, °C, inches per minute, mm per tooth, kN. */
-export const WIN = { forge: [1100, 1230], cast: [680, 750], weld: [14, 19], mill: [0.08, 0.13], asm: [14, 20] };
+export const WIN = { forge: [1100, 1230], cast: [680, 750], weld: [14, 19], weldAl: [24, 30], mill: [0.08, 0.13], asm: [14, 20] };
 
 /** How a bay picks its next part. Rework and the player's own pick always go first. */
 export type Rule = 'fifo' | 'edd' | 'short' | 'setup';
@@ -335,6 +335,9 @@ export function startRun(s: Sim, id: StationId, result?: Partial<Unit>) {
   if (id === 'lathe' && !result) m.wear = Math.min(100, m.wear + TIMES.wear * (s.tools.tpm ? TIMES.tpm : 1));
 }
 
+/** Castings are A356 aluminium. Everything else is steel. */
+export const isAluminium = (p: PartId) => PARTS[p].route[0] === 'cast';
+
 /** Next thing for Assembly: a returned product, or one of each kit part joined into a new one. */
 function takeKit(s: Sim): Unit | null {
   const q = s.st.asm.q, back = q.find(i => !unitOf(s, i)!.kit);
@@ -526,7 +529,7 @@ prop('holding', 'Holding cost per waiting part', '$/min', 0, 50, 0.5, LEDGER, 'h
 prop('fluid', 'Coolant and gas', '$/s', 0, 5, 0.05, LEDGER, 'fluid');
 for (const id of (Object.keys(PARTS) as PartId[]).filter(p => p !== 'custom')) { const x = PARTS[id]; prop(`${id}.price`, `${x.name} price`, '$', 1, 5000, 5, x, 'price'); if (!x.kit) prop(`${id}.material`, `${x.name} material`, '$', 0, 2000, 1, x, 'material'); }
 /** Window limits: key, name, unit, lowest and highest allowed, step, and the narrowest window a person can hit. */
-const LIMITS: [keyof typeof WIN, string, string, number, number, number, number][] = [['forge', 'Forging strike', '°C', 900, 1350, 10, 60], ['cast', 'Casting pour', '°C', 630, 850, 5, 60], ['weld', 'Welding speed', 'IPM', 5, 28, 1, 3], ['mill', 'Milling chip load', 'mm', 0.03, 0.19, 0.01, 0.03], ['asm', 'Bearing press', 'kN', 5, 28, 1, 3]];
+const LIMITS: [keyof typeof WIN, string, string, number, number, number, number][] = [['forge', 'Forging strike', '°C', 900, 1350, 10, 60], ['cast', 'Casting pour', '°C', 630, 850, 5, 60], ['weld', 'Steel welding speed', 'IPM', 5, 28, 1, 3], ['weldAl', 'Aluminium welding speed', 'IPM', 12, 40, 1, 4], ['mill', 'Milling chip load', 'mm', 0.03, 0.19, 0.01, 0.03], ['asm', 'Bearing press', 'kN', 5, 28, 1, 3]];
 for (const [id, label, unit, min, max, st, gap] of LIMITS) {
   prop(`${id}.lo`, `${label}, lowest`, unit, min, +(max - gap).toFixed(2), st, WIN[id] as unknown as Record<string, number>, '0');
   prop(`${id}.hi`, `${label}, highest`, unit, +(min + gap).toFixed(2), max, st, WIN[id] as unknown as Record<string, number>, '1');

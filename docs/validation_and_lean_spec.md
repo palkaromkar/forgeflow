@@ -34,7 +34,7 @@
 ### B. Primary Shaping / Joining Bays (Single Focused Pass → Allowance to Lathe/QC)
 - **Sand Casting (A356 Aluminum):** Melt `557–613°C`; pour window **`680–750°C`** *(optimal finish `680–700°C`)* + laminar fill rate → leaves `+2.0 mm` radial machining allowance.
 - **Closed-Die Forging (Carbon Steel):** Initial **`1,100–1,230°C`**, min finish **`850°C`** → near-net shape + flash trim → leaves `+1.5 mm` allowance *(poor trim adds `+1.0 mm` extra Lathe roughing stock!)*.
-- **Welding (MIG / SMAW Fabrication):** Shielding gas **`22–30 CFH`**, MIG travel speed **`14–19 IPM`** → clean bead; precision faces route to **Lathe**, structural brackets route to **QC**.
+- **Welding (MIG / SMAW Fabrication):** Shielding gas **`35–45 CFH`**, MIG travel speed **`14–19 IPM` steel, `24–30 IPM` aluminium** → clean bead; precision faces route to **Lathe**, structural brackets route to **QC**.
 
 ---
 
@@ -105,7 +105,7 @@ Instead of dumping a textbook wall on screen, Lean knowledge surfaces **right wh
 ## 5. Final Pre-Build Checklist (All Green ✅)
 
 - [x] **Exact ISO 286-1 (`>30–50 mm`)** & **$R_a$** numbers verified and aligned across docs.
-- [x] **Carbon steel Forging (`1,100–1,230°C` / ≥`850°C`), A356 Casting (`680–750°C`), MIG Welding (`22–30 CFH` / `14–19 IPM`)** verified.
+- [x] **Carbon steel Forging (`1,100–1,230°C` / ≥`850°C`), A356 Casting (`680–750°C`), MIG Welding (`35–45 CFH` / `14–19 IPM` steel, `24–30 IPM` aluminium)** verified.
 - [x] **Single primary pass** for Cast/Forge/Weld → **mandatory 2-pass Rough → Fine** at Lathe.
 - [x] **Little's Law, Takt Time, PCE, FPY/RTY, OEE & exact P&L Ledger** all reconciled mathematically.
 - [x] **Light-first Sunlit Isometric Campus** + **Macro ↔ Micro Drill-Down (Tactical Pause default in Solo, Live 1× in Multiplayer)**.

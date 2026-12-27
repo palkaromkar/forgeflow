@@ -30,7 +30,7 @@ const GROUPS: [string, string, string[]][] = [
   ['Lathe upkeep', 'The tool starts making bad parts above 60% wear.', ['wear', 'dress', 'down']],
   ['Money', '', ['late', 'holding', 'fluid']],
 ];
-const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
+const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
 
 export default function Settings({ cfg, rule, onChange, onRule, onClose }: { cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onClose: () => void }) {
   const top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
