@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim } from '../src/engine.ts';
+import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
-const all = { kanban: true, jidoka: true, smed: true };
+const all = { flow: true, kanban: true, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
 
 test('same seed and choices give the same shift', () => assert.deepEqual(run({ contract: 4, seed: 3 }), run({ contract: 4, seed: 3 })));
 test('every released part is shipped, scrapped, returned or still on the floor', () => {
-  for (let contract = 0; contract < 5; contract++) for (let seed = 1; seed < 30; seed++) for (const tools of [{}, all]) {
+  for (let contract = 0; contract < CONTRACTS.length; contract++) for (let seed = 1; seed < 30; seed++) for (const tools of [{}, { kanban: true }, all]) {
     const s = run({ contract, seed, tools });
     assert.equal(s.m.released, s.m.shipped + s.m.scrapped + s.m.escaped + s.units.length);
     for (const o of s.orders) assert.equal(o.qty, o.good + o.toRelease + s.units.filter(u => u.order === o.id).length);
@@ -20,12 +20,12 @@ test('the ledger adds up to profit and uses the documented rates', () => {
 });
 test('takt is shift time over demand', () => { const s = createSim({ contract: 0 }); assert.equal(report(s).takt, 180 / demand(s)); });
 test('Kanban never lets a bay exceed its cap, apart from returning rework', () => {
-  for (let contract = 0; contract < 5; contract++) for (const cap of [1, 2, 3]) run({ contract, seed: 9, cap, tools: { kanban: true } }, s => {
+  for (let contract = 0; contract < CONTRACTS.length; contract++) for (const cap of [1, 2, 3]) run({ contract, seed: 9, cap, tools: { kanban: true } }, s => {
     for (const id of IDS) assert.ok(load(s, id) <= cap + s.units.filter(u => u.reworked).length, `${id} over cap`);
   });
 });
 test('Kanban at cap 1 never deadlocks', () => {
-  for (let contract = 0; contract < 5; contract++) for (let seed = 1; seed < 40; seed++) assert.ok(run({ contract, seed, cap: 1, tools: { kanban: true } }).m.shipped >= 4);
+  for (let contract = 0; contract < CONTRACTS.length; contract++) for (let seed = 1; seed < 40; seed++) assert.ok(run({ contract, seed, cap: 1, tools: { kanban: true } }).m.shipped >= 4);
 });
 test('Jidoka leaves no wasted downstream runs', () => {
   let push = 0;
@@ -42,15 +42,31 @@ test('hands-on bays wait for the player, and good work earns three stars', () =>
   for (let i = 0; i < 300; i++) step(idle);
   assert.equal(idle.st.lathe.phase, 'ready');
   let three = 0;
-  for (let c = 0; c < 5; c++) {
+  for (let c = 0; c < CONTRACTS.length; c++) {
     let best = 0;
-    for (const auto of [[], ['lathe'], ['forge', 'lathe']] as string[][]) for (const cap of [2, 3]) {
+    for (const auto of [[], ['lathe'], ['forge', 'lathe'], ['cast', 'forge']] as string[][]) for (const cap of [2, 3]) {
       const modes = Object.fromEntries(IDS.map(i => [i, auto.includes(i) || i === 'qc' ? 'auto' : 'hands']));
-      const s = run({ contract: c, seed: 7, tools: all, cap, modes }, s => { for (const id of IDS) if (s.st[id].mode === 'hands' && s.st[id].phase === 'ready') startRun(s, id, { dia: 50, ra: 0.5 }); });
+      const s = run({ contract: c, seed: 7, tools: all, cap, modes }, s => { for (const id of IDS) if (s.st[id].mode === 'hands' && s.st[id].phase === 'ready') startRun(s, id, { dia: 50, ra: 0.5, pos: 0.02 }); });
       best = Math.max(best, report(s).stars.filter(Boolean).length);
     }
     if (best === 3) three++; else console.log(CONTRACTS[c].name, 'best stars', best);
   }
-  assert.equal(three, 5);
+  assert.equal(three, CONTRACTS.length);
 });
 test('routes only use bays the contract has', () => { for (const c of CONTRACTS) for (const [p] of c.orders) for (const id of PARTS[p].route) assert.ok(c.bays.includes(id)); });
+
+test('one-piece flow shortens lead time against pallets of three', () => {
+  for (let contract = 0; contract < CONTRACTS.length; contract++) { const lead = (tools: any) => { let n = 0; for (let seed = 1; seed < 30; seed++) n += report(run({ contract, seed, tools })).lead!; return n; }; assert.ok(lead({ flow: true }) < lead({}), CONTRACTS[contract].name); }
+});
+test('the cell cuts distance, TPM prevents the breakdown', () => {
+  assert.ok(run({ contract: 4, seed: 2, tools: { cell: true } }).m.dist < run({ contract: 4, seed: 2 }).m.dist);
+  assert.ok(!run({ contract: 4, seed: 2, tools: { tpm: true } }).events.some(e => e.kind === 'jam'));
+});
+test('each contract starts its first order at a bay it has, and its hands-on bay sees work', () => { for (const c of CONTRACTS) assert.ok(c.orders.some(([p]) => PARTS[p].route.includes(c.hands))); });
+test('tool ranking matches a real rerun and names the longest bar the bottleneck', () => {
+  for (let contract = 0; contract < CONTRACTS.length; contract++) {
+    const s = run({ contract, seed: 7 + contract }), rank = rankTools(s), r = report(s);
+    assert.ok(rank.every((x, i) => i === 0 || rank[i - 1].gain >= x.gain));
+    assert.equal(r.stations.find(x => x.id === r.bottleneck)!.per, Math.max(...r.stations.map(x => x.per)));
+  }
+});

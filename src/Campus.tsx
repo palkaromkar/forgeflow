@@ -1,12 +1,11 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
-import { IDS, STATIONS, CONTRACTS, TIMES, load, type PartId, type Sim, type StationId } from './engine.ts';
+import { IDS, STATIONS, PARTS, at, pathOf, load, type PartId, type Sim, type StationId } from './engine.ts';
 
 const U = 46;
 export const iso = (x: number, y: number, z = 0): [number, number] => [(x - y) * U, (x + y) * U * 0.5 - z * U * 0.9];
 const pts = (...p: [number, number, number?][]) => p.map(a => iso(a[0], a[1], a[2] ?? 0).map(n => n.toFixed(1)).join(',')).join(' ');
-export const AT: Record<StationId, [number, number]> = { cast: [3.3, 0.5], forge: [3.3, 5], lathe: [7.1, 2.5], weld: [9.7, 5.3], qc: [11.4, 1.7] };
 const RAW: [number, number] = [0.5, 3], DOCK: [number, number] = [14.4, 3.2];
-export const PART_COLOUR: Record<PartId, string> = { bushing: '#0891b2', shaft: '#64748b', bracket: '#7c3aed', flange: '#ea580c', valve: '#1d6fe2' };
+export const PART_COLOUR: Record<PartId, string> = { bushing: '#0891b2', shaft: '#db2777', bracket: '#7c3aed', flange: '#ea580c', valve: '#1d6fe2', plate: '#0f766e', housing: '#a16207' };
 
 function shade(hex: string, k: number) {
   const n = parseInt(hex.slice(1), 16);
@@ -39,12 +38,14 @@ function Worker({ x, y, c, hat = '#facc15' }: { x: number; y: number; c: string;
 export function PartIcon({ part, size = 28 }: { part: PartId; size?: number }) {
   return <svg width={size} height={size} viewBox="-16 -20 32 32" aria-hidden="true"><PartShape part={part} /></svg>;
 }
-function PartShape({ part }: { part: PartId }) {
+export function PartShape({ part }: { part: PartId }) {
   const c = PART_COLOUR[part], d = shade(c, 0.72), l = shade(c, 1.3);
   if (part === 'bushing') return <g><path d="M-10 -8v10a10 5 0 0 0 20 0v-10z" fill={c} /><ellipse cy="-8" rx="10" ry="5" fill={l} /><ellipse cy="-8" rx="5" ry="2.4" fill="#182230" /></g>;
   if (part === 'shaft') return <g><path d="M-14 -3l20 -10 5 5 -20 11z" fill={c} /><ellipse cx="8" cy="-10" rx="4" ry="5" fill={l} /><path d="M-7 -10l7 -4 5 9 -7 4z" fill={d} /></g>;
   if (part === 'bracket') return <g><path d="M-13 -2l12 6 14 -7 -12 -6z" fill={l} /><path d="M-13 -2l12 6v5l-12 -6z" fill={c} /><path d="M-1 4l14 -7v5l-14 7z" fill={d} /><path d="M-13 -2v-13l12 -6v13z" fill={c} /><circle cx="-7" cy="-10" r="2.4" fill="#fff" /></g>;
   if (part === 'flange') return <g><path d="M-14 0v4a14 7 0 0 0 28 0v-4z" fill={d} /><ellipse rx="14" ry="7" fill={c} /><path d="M-7 -10v9a7 3.5 0 0 0 14 0v-9z" fill={c} /><ellipse cy="-10" rx="7" ry="3.5" fill={l} /><ellipse cy="-10" rx="3.5" ry="1.7" fill="#182230" /></g>;
+  if (part === 'plate') return <g><path d="M-15 -3l15 8 15 -8 -15 -8z" fill={l} /><path d="M-15 -3l15 8v5l-15 -8z" fill={c} /><path d="M0 5l15 -8v5l-15 8z" fill={d} />{[[-8, -3], [0, -7], [8, -3], [0, 1]].map(([x, y]) => <ellipse key={x + ',' + y} cx={x} cy={y} rx="2.4" ry="1.4" fill="#182230" />)}</g>;
+  if (part === 'housing') return <g><path d="M-13 -9v11l13 7 13 -7v-11z" fill={c} /><path d="M0 -2v11l13 -7v-11z" fill={d} /><path d="M-13 -9l13 -7 13 7 -13 7z" fill={l} /><ellipse cx="-6.5" cy="0" rx="3.6" ry="5" fill="#182230" /><ellipse cy="-9" rx="5" ry="2.6" fill="#182230" /></g>;
   return <g><path d="M-9 -7v12l9 5 9 -5v-12z" fill={c} /><path d="M0 -2v12l9 -5v-12z" fill={d} /><path d="M-9 -7l9 -5 9 5 -9 5z" fill={l} /><rect x="-2" y="-17" width="4" height="9" fill="#475569" /><ellipse cy="-17" rx="8" ry="3.4" fill="none" stroke="#dc2626" strokeWidth="2.6" /></g>;
 }
 
@@ -63,8 +64,8 @@ const Ground = memo(() => <g>
 
 function Zone({ x, y, w = 2.5 }: { x: number; y: number; w?: number }) { return <Flat x={x} y={y} w={w} d={0.72} fill="#facc15" fillOpacity=".18" stroke="#eab308" strokeWidth="3" />; }
 
-function Machine({ id, phase }: { id: StationId; phase: string }) {
-  const [x, y] = AT[id], on = phase === 'run', steel = '#c6d0dc';
+function Machine({ id, phase, x, y }: { id: StationId; phase: string; x: number; y: number }) {
+  const on = phase === 'run', steel = '#c6d0dc';
   const P = (a: number, b: number, z = 0) => iso(x + a, y + b, z);
   let body: ReactNode;
   if (id === 'cast') { const [a, b] = P(0.65, 1.2, 0.55), [l, k] = P(1.85, 0.75, 1.25), [m, n] = P(0.6, 0.4, 2.4); body = <>
@@ -81,6 +82,10 @@ function Machine({ id, phase }: { id: StationId; phase: string }) {
     <Box x={x} y={y + 0.3} w={2.6} d={0.95} h={0.6} c="#0e8aa8" /><Box x={x + 0.05} y={y + 0.35} z={0.6} w={0.8} d={0.8} h={0.95} c="#dce3ec" /><Box x={x + 2.05} y={y + 0.45} z={0.6} w={0.45} d={0.6} h={0.6} c="#dce3ec" />
     <line x1={a} y1={b} x2={e} y2={f} stroke="#94a3b8" strokeWidth="15" strokeLinecap="round" /><line x1={a} y1={b - 3} x2={e} y2={f - 3} stroke="#fff" strokeWidth="3" strokeDasharray="7 6" opacity={on ? 0.9 : 0.35}>{on && <animate attributeName="stroke-dashoffset" from="0" to="13" dur=".25s" repeatCount="indefinite" />}</line>
     <circle cx={a} cy={b} r="13" fill="#475569" /><circle cx={a} cy={b} r="5" fill="#cbd5e1" />{on && <path className="arc" d={`M${(a + e) / 2} ${(b + f) / 2 + 8}q8 4 6 13m-14 -11q3 6 -2 12`} stroke="#f59e0b" strokeWidth="2.5" fill="none" />}</>; }
+  else if (id === 'mill') { const [a, b] = P(1.05, 1.3, 1.15); body = <>
+    <Box x={x} y={y + 0.1} w={2.1} d={1.2} h={0.55} c="#475569" /><Box x={x} y={y + 0.1} z={0.55} w={2.1} d={1.2} h={1.5} c="#e6ebf1" /><Box x={x + 0.7} y={y + 0.35} z={2.05} w={0.6} d={0.6} h={0.35} c="#0f766e" />
+    <polygon points={pts([x + 0.25, y + 1.3, 0.75], [x + 1.5, y + 1.3, 0.75], [x + 1.5, y + 1.3, 1.8], [x + 0.25, y + 1.3, 1.8])} fill="#1f3a4d" /><polygon points={pts([x + 1.62, y + 1.3, 0.95], [x + 2, y + 1.3, 0.95], [x + 2, y + 1.3, 1.65], [x + 1.62, y + 1.3, 1.65])} fill="#0f766e" />
+    <g transform={`translate(${a - 6} ${b - 12})`}><rect x="-7" y="-17" width="14" height="18" fill="#cbd5e1" /><rect x="-2.5" y="0" width="5" height="15" fill={on ? '#fde68a' : '#94a3b8'} className={on ? 'arc' : ''} />{on && <path className="arc" d="M-3 15l-12 5m18 -5l11 6" stroke="#7dd3fc" strokeWidth="3" />}</g></>; }
   else if (id === 'weld') { const [a, b] = P(1.15, 0.85, 0.72); body = <>
     <Box x={x + 0.1} y={y} w={2.2} d={0.12} h={1.7} c="#b99af0" /><Box x={x + 0.1} y={y + 0.1} w={0.12} d={1.2} h={1.7} c="#c9b1f5" />
     <Box x={x + 0.5} y={y + 0.4} w={1.4} d={0.85} h={0.62} c="#94a3b8" /><path d={`M${a + 32} ${b - 52}Q${a + 26} ${b - 22} ${a + 4} ${b - 4}`} stroke="#334155" strokeWidth="5" fill="none" strokeLinecap="round" />
@@ -99,15 +104,26 @@ const Truck = memo(({ away }: { away: boolean }) => { const [x, y] = DOCK; retur
   {[-0.9, 0.5, 1.5].map(k => { const [a, b] = iso(x + 3.15, y + k, 0.2); return <ellipse key={k} cx={a} cy={b} rx="7" ry="10" fill="#1f2937" />; })}</g>; });
 
 const slot = (i: number): [number, number, number] => i < 4 ? [0.35 + i * 0.6, 1.98, 0] : [0.35 + (i - 4) % 5 * 0.55, 2.62 + Math.floor((i - 4) / 5) * 0.5, 0];
-function spot(name: string): [number, number] { return name === 'raw' ? [RAW[0] + 1.3, RAW[1] + 1] : name === 'dock' ? [DOCK[0] + 1.6, DOCK[1] + 0.4] : [AT[name as StationId][0] + 1.1, AT[name as StationId][1] + 1.9]; }
+function along(path: [number, number][], f: number): [number, number] {
+  const seg = path.slice(1).map((p, i) => Math.abs(p[0] - path[i][0]) + Math.abs(p[1] - path[i][1])); let left = f * seg.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < seg.length; i++) { if (left <= seg[i] && seg[i] > 0) { const k = left / seg[i], a = path[i], b = path[i + 1]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; } left -= seg[i]; }
+  return path[path.length - 1];
+}
+/** Changeover on the floor: the old fixture is carried off, the new one comes in, then it is bolted down. */
+function Swap({ x, y, p, prev, next }: { x: number; y: number; p: number; prev: PartId | null; next: PartId }) {
+  const out = Math.min(1, p / 0.4), inn = Math.max(0, Math.min(1, (p - 0.35) / 0.35)), [a, b] = iso(x + 1.1, y + 1.5, 1.2);
+  const Kit = ({ part, dx, dy, o }: { part: PartId; dx: number; dy: number; o: number }) => <g transform={`translate(${a + dx} ${b + dy})`} opacity={o}><path d="M-20 4l20 -10 20 10 -20 10z" fill="#475569" /><path d="M-20 4l20 10v6l-20 -10zM0 14l20 -10v6l-20 10z" fill="#1e293b" /><g transform="translate(0 -3)"><PartShape part={part} /></g></g>;
+  return <g>{prev && out < 1 && <Kit part={prev} dx={-58 * out} dy={26 * out} o={1 - out * 0.8} />}{inn > 0 && <Kit part={next} dx={62 * (1 - inn)} dy={28 * (1 - inn)} o={0.3 + inn * 0.7} />}
+    {p > 0.68 && <g transform={`translate(${a + 20} ${b - 14}) rotate(${p * 2200})`}><rect x="-3" y="-2" width="6" height="26" rx="3" fill="#f59e0b" /><circle r="7" fill="#f59e0b" /><circle r="3" fill="#fff" /></g>}</g>;
+}
+export interface Route { part: PartId; strong: boolean }
 
-export interface Label { id: StationId; locked: boolean }
-export default function Campus({ sim, bays, selected, onSelect, onOpen, quiet, nudge, away }: { sim: Sim; bays: StationId[]; selected?: StationId | null; onSelect?: (id: StationId) => void; onOpen?: (id: StationId) => void; quiet?: boolean; nudge?: StationId | null; away?: boolean }) {
+export default function Campus({ sim, bays, selected, onSelect, onOpen, quiet, nudge, away, routes = [] }: { routes?: Route[]; sim: Sim; bays: StationId[]; selected?: StationId | null; onSelect?: (id: StationId) => void; onOpen?: (id: StationId) => void; quiet?: boolean; nudge?: StationId | null; away?: boolean }) {
   const box = useRef<HTMLDivElement>(null), [size, setSize] = useState({ w: 1000, h: 700 }), [view, setView] = useState({ z: 0, x: 0, y: 0 }), drag = useRef(new Map<number, { x: number; y: number }>());
   useEffect(() => { const el = box.current!, ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight })); ro.observe(el); return () => ro.disconnect(); }, []);
-  const tall = size.w < size.h * 1.05, base = Math.min(size.w / 1130, (size.h - (quiet ? 0 : 190)) / 660), auto = tall ? Math.min(1.75, (size.h * 0.62) / 640 / base) : 1, z = view.z || auto, k = Math.max(0.2, base * z);
+  const tall = size.w < size.h * 1.05, base = Math.min(size.w / 1130, (size.h - (quiet ? 0 : 225)) / 660), auto = tall ? Math.min(1.75, (size.h * 0.62) / 640 / base) : 1, z = view.z || auto, k = Math.max(0.2, base * z);
   // World centre, nudged up so the bottom tickets don't cover the floor.
-  const cx = 160, cy = 262, tx = size.w / 2 - cx * k + view.x, ty = size.h / 2 - cy * k + view.y - (quiet ? 0 : 22);
+  const cx = 160, cy = 262, tx = size.w / 2 - cx * k + view.x, ty = size.h / 2 - cy * k + view.y - (quiet ? 0 : -8);
   const clamp = (v: typeof view) => { const kk = base * (v.z || auto), lx = Math.max(60, 620 * kk - size.w / 2 + 60), ly = Math.max(60, 360 * kk - size.h / 2 + 90); return { ...v, x: Math.max(-lx, Math.min(lx, v.x)), y: Math.max(-ly, Math.min(ly, v.y)) }; };
   const zoom = (f: number) => setView(v => clamp({ ...v, z: Math.max(0.8, Math.min(3, (v.z || auto) * f)) }));
   const moves = { onPointerDown: (e: React.PointerEvent) => { drag.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); (e.currentTarget as Element).setPointerCapture(e.pointerId); }, onPointerUp: (e: React.PointerEvent) => drag.current.delete(e.pointerId), onPointerCancel: (e: React.PointerEvent) => drag.current.delete(e.pointerId),
@@ -116,9 +132,10 @@ export default function Campus({ sim, bays, selected, onSelect, onOpen, quiet, n
       drag.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); }, onWheel: (e: React.WheelEvent) => zoom(e.deltaY < 0 ? 1.08 : 0.93) };
   const units = sim.units.map(u => {
     let p: [number, number, number];
-    if (u.loc === 'move') { const f = 1 - Math.max(0, u.rem) / TIMES.move, a = spot(u.from), b = spot(u.to); p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, 0.12]; }
-    else { const id = (IDS as StationId[]).find(i => u.loc === 'at' ? sim.st[i].cur === u.id : sim.st[i].q.includes(u.id)); if (!id) return null; const [x, y] = AT[id];
-      if (u.loc === 'at') { if (sim.st[id].phase === 'run' && id !== 'qc') return null; p = id === 'qc' ? [x + 0.8, y + 0.75, 0.82] : [x + 2.5, y + 0.9, 0.1]; } else { const s = slot(sim.st[id].q.indexOf(u.id)); p = [x + s[0], y + s[1], s[2]]; } }
+    if (u.loc === 'move') { const q = along(pathOf(sim, u.from, u.to), 1 - Math.max(0, u.rem) / u.tot); p = [q[0], q[1], 0.12]; }
+    else if (u.loc === 'out') { const id = PARTS[u.part].route[u.step], [x, y] = at(sim, id), i = sim.st[id].out.indexOf(u.id); p = [x + 2.75, y + 0.35 + (i % 4) * 0.5, Math.floor(i / 4) * 0.3]; }
+    else { const id = (IDS as StationId[]).find(i => u.loc === 'at' ? sim.st[i].cur === u.id : sim.st[i].q.includes(u.id)); if (!id) return null; const [x, y] = at(sim, id);
+      if (u.loc === 'at') { if (['run', 'setup'].includes(sim.st[id].phase) && id !== 'qc') return null; p = id === 'qc' ? [x + 0.8, y + 0.75, 0.82] : [x + 1.2, y + 1.5, 0.15]; } else { const s = slot(sim.st[id].q.indexOf(u.id)); p = [x + s[0], y + s[1], s[2]]; } }
     const [a, b] = iso(...p);
     return <g key={u.id} transform={`translate(${a.toFixed(1)} ${b.toFixed(1)})`}><path d="M-17 4l17 -8 17 8 -17 8z" fill="#b98a56" /><path d="M-17 4l17 8v4l-17 -8zM0 12l17 -8v4l-17 8z" fill="#8c6238" /><g transform="translate(0 -5)"><PartShape part={u.part} /></g>{u.reworked && <path d="M12 -27l9 15h-18z" fill="#b45309" stroke="#fff" strokeWidth="1.5" />}</g>;
   });
@@ -128,25 +145,24 @@ export default function Campus({ sim, bays, selected, onSelect, onOpen, quiet, n
       <g transform={`translate(${tx} ${ty}) scale(${k})`}>
         <Ground />{TREES.filter(t => t[1] < 0 || t[0] < 0).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}
         <g><Shadow x={RAW[0]} y={RAW[1]} w={1.3} d={1.5} />{[0, 1, 2].map(l => [0, 1, 2 - l].slice(0, 3 - l).map((_, i) => <Box key={`${l}${i}`} x={RAW[0] + l * 0.18 + i * 0.4} y={RAW[1]} z={l * 0.28} w={0.32} d={1.5} h={0.26} c="#9fb0c3" />))}</g>
-        {IDS.map(id => { const [x, y] = AT[id]; return bays.includes(id) ? <g key={id}><Zone x={x} y={y + 1.65} /><Machines id={id} phase={sim.st[id].downLeft > 0 ? 'down' : sim.st[id].phase} /></g>
-          : <Flat key={id} x={x} y={y} w={2.5} d={1.9} fill="#fff" fillOpacity=".5" stroke="#94a3b8" strokeWidth="3" strokeDasharray="10 8" />; })}
-        {bays.map((id, i) => <Worker key={id} x={AT[id][0] + 2.75} y={AT[id][1] + 1.35} c={['#ea580c', '#1d6fe2', '#0e7490', '#7c3aed', '#15803d'][i % 5]} />)}
+        {routes.map((r, n) => { const stops = ['raw', ...PARTS[r.part].route, 'dock'], o = (n % 3 - 1) * 0.13; return <g key={r.part} opacity={r.strong ? 1 : 0.32}>{stops.slice(1).map((b, i) => <polyline key={b} points={pathOf(sim, stops[i], b).map(p => iso(p[0], p[1] + o).join(',')).join(' ')} fill="none" stroke={PART_COLOUR[r.part]} strokeWidth={r.strong ? 6 : 4} strokeLinejoin="round" strokeLinecap="round" strokeDasharray="2 13">{r.strong && <animate attributeName="stroke-dashoffset" from="15" to="0" dur=".7s" repeatCount="indefinite" />}</polyline>)}</g>; })}
+        {[...IDS].sort((a, b) => at(sim, a)[0] + at(sim, a)[1] - at(sim, b)[0] - at(sim, b)[1]).map((id, i) => { const [x, y] = at(sim, id), m = sim.st[id], set = m.phase === 'setup' && m.downLeft <= 0, cur = set && sim.units.find(u => u.id === m.cur); return bays.includes(id) ? <g key={id}><Zone x={x} y={y + 1.65} /><Machines id={id} x={x} y={y} phase={m.downLeft > 0 ? 'down' : m.phase} />{cur && <Swap x={x} y={y} p={1 - m.rem / m.total} prev={m.prev} next={cur.part} />}<Worker x={set ? x + 1.7 : x - 0.3} y={set ? y + 1.75 : y + 1.1} c={['#ea580c', '#1d6fe2', '#0e7490', '#7c3aed', '#15803d'][i % 5]} /></g>
+          : <Flat key={id} x={x} y={y} w={2.4} d={1.8} fill="#fff" fillOpacity=".25" stroke="#b6bfca" strokeWidth="2" strokeDasharray="6 9" />; })}
         <Truck away={!!away} /><Worker x={14.1} y={4.6} c="#1d6fe2" hat="#fff" />{units}
         {TREES.filter(t => t[1] >= 0 && t[0] >= 0).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}
       </g>
     </svg>
     {!quiet && IDS.filter(id => bays.includes(id) || onSelect).map(id => {
-      const [x, y] = AT[id], open = bays.includes(id), [a, b] = open ? iso(x + 1.1, y + 0.4, 2.55) : iso(x + 0.7, y + 1.1), m = sim.st[id], n = load(sim, id), cap = sim.tools.kanban ? sim.cap : 4, p = m.downLeft > 0 ? 'down' : m.phase;
-      const over = n > cap, state = !open ? null : p === 'down' ? ['■', `Jam ${Math.ceil(m.downLeft)}s`, '#dc2626'] : p === 'ready' ? ['▲', 'Your turn', '#1d6fe2'] : p === 'setup' ? ['◆', `Setup ${Math.ceil(m.rem)}s`, '#b45309'] : p === 'dress' ? ['◆', 'New tool', '#b45309'] : p === 'blocked' ? ['▲', 'Blocked', '#b45309'] : p === 'run' ? ['●', `${Math.ceil(m.rem)}s`, '#15803d'] : ['○', 'Idle', '#4a5a70'];
+      const [x, y] = at(sim, id), step = routes.find(r => r.strong) ? PARTS[routes.find(r => r.strong)!.part].route.indexOf(id) : -1, open = bays.includes(id), [a, b] = open ? iso(x + 1.1, y + 0.4, 2.55) : (y < 3 ? iso(x + 2, y + 0.4) : iso(x + 0.5, y + 1.5)), m = sim.st[id], n = load(sim, id), cap = sim.tools.kanban ? sim.cap : 4, p = m.downLeft > 0 ? 'down' : m.phase;
+      const over = n > cap, state = !open ? null : p === 'down' ? ['■', `Jam ${Math.ceil(m.downLeft)}s`, '#dc2626'] : p === 'ready' ? ['▲', 'Your turn', '#1d6fe2'] : p === 'setup' ? ['◆', `Changeover ${Math.ceil(m.rem)}s`, '#b45309'] : p === 'dress' ? ['◆', 'New tool', '#b45309'] : p === 'blocked' ? ['▲', 'Blocked', '#b45309'] : m.out.length && p === 'idle' ? ['◇', 'Filling pallet', '#4a5a70'] : p === 'run' ? ['●', `${Math.ceil(m.rem)}s`, '#15803d'] : ['○', 'Idle', '#4a5a70'];
       return <button key={id} onClick={() => onSelect?.(id)} onDoubleClick={() => open && onOpen?.(id)} aria-label={open ? `${STATIONS[id].name}, ${state![1]}, ${n} parts` : `${STATIONS[id].name} plot, not in use`}
-        className={`pill absolute px-2.5 py-1 text-left leading-tight cursor-pointer min-h-[44px] ${selected === id ? 'ring-3 ring-cobalt' : ''} ${nudge === id ? 'nudge' : ''}`} style={{ left: tx + a * k, top: ty + b * k, transform: `translate(-50%,${open ? '-100%' : '-50%'})`, zIndex: selected === id ? 3 : 2 }}>
-        {open ? <><span className="flex items-baseline gap-2 text-[13px] font-extrabold whitespace-nowrap">{STATIONS[id].name}<span className={`num text-[13px] ${over ? 'text-bad' : 'text-mute'}`}>{over && '▲'}{n}{sim.tools.kanban ? `/${sim.cap}` : ''}</span></span>
+        className={`pill absolute px-2.5 py-1 text-left leading-tight cursor-pointer min-h-[44px] ${open ? '' : '!bg-white/60 !shadow-none'} ${selected === id ? 'ring-3 ring-cobalt' : ''} ${nudge === id ? 'nudge' : ''}`} style={{ left: tx + a * k, top: ty + b * k, transform: `translate(-50%,${open ? '-100%' : '-50%'})`, zIndex: selected === id ? 3 : open ? 2 : 1 }}>
+        {open ? <><span className="flex items-baseline gap-2 text-[13px] font-extrabold whitespace-nowrap">{step >= 0 && <span className="num self-center w-[19px] h-[19px] grid place-items-center rounded-full text-white text-[13px] leading-none" style={{ background: PART_COLOUR[routes.find(r => r.strong)!.part] }}>{step + 1}</span>}{STATIONS[id].name}<span className={`num text-[13px] ${over ? 'text-bad' : 'text-mute'}`}>{over && '▲'}{n}{sim.tools.kanban ? `/${sim.cap}` : ''}</span></span>
           <span className="block text-[13px] font-bold whitespace-nowrap" style={{ color: state![2] }}>{state![0]} {state![1]}</span>
           {(p === 'run' || p === 'setup') && <span className="block h-1 rounded bg-wash overflow-hidden mt-0.5"><span className="block h-full" style={{ width: `${100 * (1 - m.rem / m.total)}%`, background: state![2] }} /></span>}</>
-          : <span className="text-[13px] font-bold text-mute whitespace-nowrap">+ {STATIONS[id].name}</span>}
+          : <span className="text-[13px] font-semibold text-mute whitespace-nowrap">{STATIONS[id].name}, not used</span>}
       </button>; })}
-    {recent.map(e => { const [x, y] = AT[e.st!], [a, b] = iso(x + 1.4, y + 1.6, 0.4), c = e.kind === 'jidoka' ? '#7c3aed' : e.kind === 'rework' ? '#b45309' : e.kind === 'fixed' ? '#15803d' : '#dc2626'; return <div key={`${e.t}${e.unit}${e.kind}`} className="rise absolute z-[4] rounded-lg px-2.5 py-1 text-[13px] font-bold text-white w-max max-w-[220px] pointer-events-none" style={{ left: tx + a * k, top: ty + b * k, background: c }}>{e.kind === 'jidoka' ? '◆ ' : e.kind === 'rework' ? '▲ ' : e.kind === 'fixed' ? '● ' : '■ '}{e.text}</div>; })}
+    {recent.map(e => { const [x, y] = at(sim, e.st!), [a, b] = iso(x + 1.4, y + 1.6, 0.4), c = e.kind === 'jidoka' ? '#7c3aed' : e.kind === 'rework' ? '#b45309' : e.kind === 'fixed' ? '#15803d' : '#dc2626'; return <div key={`${e.t}${e.unit}${e.kind}`} className="rise absolute z-[4] rounded-lg px-2.5 py-1 text-[13px] font-bold text-white w-max max-w-[220px] pointer-events-none" style={{ left: tx + a * k, top: ty + b * k, background: c }}>{e.kind === 'jidoka' ? '◆ ' : e.kind === 'rework' ? '▲ ' : e.kind === 'fixed' ? '● ' : '■ '}{e.text}</div>; })}
     {!quiet && <div className="absolute right-3 top-[196px] sm:top-[76px] grid gap-1.5 z-[2]"><button className="pill w-11 h-11 text-xl font-bold cursor-pointer" aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button><button className="pill w-11 h-11 text-xl font-bold cursor-pointer" aria-label="Zoom out" onClick={() => zoom(0.8)}>−</button></div>}
   </div>;
 }
-export const contractBays = (i: number) => CONTRACTS[i].bays;
