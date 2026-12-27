@@ -8,6 +8,7 @@ Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spe
 | --- | --- |
 | `src/engine.ts` | The simulation: parts, routes, contracts, costs, defects, lean tools, report. No UI, JSON state, so it can move to a server for team rooms. |
 | `src/Campus.tsx` | Isometric campus, pan and zoom, station labels |
+| `src/Tolerance.tsx` | Part drawings, magnified limits, fit diagram and QC charts |
 | `src/Bench.tsx` | Six hands-on workbenches and the changeover view |
 | `src/Vsm.tsx` | Value stream map with the standard symbols |
 | `src/App.tsx` | Setup, shift, debrief, saving |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, cycleFor, WORK, setupFor } from '../src/engine.ts';
+import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, GLOBAL, PRESETS, cycleFor, WORK, setupFor } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
 const all = { flow: true, kanban: true, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
 
@@ -140,6 +140,17 @@ test('changeovers grow with the part, from quick for a bushing to long for a com
 test('OEE only counts the time a machine had work', () => {
   for (let contract = 0; contract < CONTRACTS.length; contract++) { const s = run({ contract, seed: 4 }); for (const x of report(s).stations) assert.ok(Math.abs(x.loaded - (1 - s.st[x.id].starved / s.t)) < 1e-6 && x.loaded <= 1); }
 });
+test('QC readings match the verdict, and good diameters climb as the tool wears', () => {
+  for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, { jidoka: true }]) { const s = run({ contract, seed: 7, tools }); for (const x of s.m.meas) assert.ok(Number.isFinite(x.v) && (x.kind === 'dia' || x.v >= 0)); const out = s.m.meas.filter(x => Math.abs(x.v) > 1).length, found = (s.m.finds.oversize ?? 0) + (s.m.finds.undersize ?? 0) + (s.m.finds.offset ?? 0); assert.ok(out >= found, `${contract}: ${out} out, ${found} found`); }
+  const mean = (wear: number) => { let n = 0, sum = 0; for (let seed = 1; seed < 15; seed++) { const s = createSim({ contract: 0, seed }); while (!s.over) { for (const o of s.orders) release(s, o.id); s.st.lathe.wear = wear; step(s); } for (const x of s.m.meas) if (Math.abs(x.v) <= 1) { n++; sum += x.v; } } return sum / n; };
+  assert.ok(mean(55) > mean(5) + 0.2);
+});
+test('the global estimate gives OEE near 60% and process scrap in the published range', () => {
+  configure(GLOBAL); let oee = 0, k = 0; const sc = [0, 0], all = [0, 0];
+  for (let contract = 0; contract < 8; contract++) for (let seed = 1; seed < 40; seed++) { const s = run({ contract, seed }), r = report(s), i = CONTRACTS[contract].bays.includes('cast') ? 1 : 0; oee += r.stations.find(x => x.id === r.bottleneck)!.oee; k++; sc[i] += s.m.scrapped; all[i] += s.m.scrapped + s.m.shipped; }
+  configure({}); const o = oee / k, a = sc[0] / all[0], b = sc[1] / all[1]; assert.ok(o > 0.57 && o < 0.65 && a > 0.015 && a < 0.035 && b > 0.05 && b < 0.08, `${o} ${a} ${b}`);
+});
+test('exactly one shop level is on after picking it', () => { for (const p of PRESETS) assert.deepEqual(PRESETS.filter(x => x.on(p.apply({ 'lathe.fail': 9, late: 50 }))).map(x => x.name), [p.name]); });
 test('the real shop setting scraps about 5%', () => {
   configure(REAL_SHOP); let scrap = 0, done = 0; for (let contract = 0; contract < 8; contract++) for (let seed = 1; seed < 40; seed++) { const s = run({ contract, seed }); scrap += s.m.scrapped; done += s.m.scrapped + s.m.shipped; }
   configure({}); const share = scrap / done; assert.ok(share > 0.04 && share < 0.06, `${share}`);

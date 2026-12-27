@@ -24,21 +24,43 @@ What the game assumes, what sources say, and what changed. Checked December 2026
 | 6 to 12% of runs go wrong at each bay | **Read:** in the 2006 [American Machinist survey](https://www.americanmachinist.com/archive/features/article/21893539/the-never-ending-quest-reducing-scrap-and-rework), 94.7% of products at leading shops and 94.1% at others passed final inspection first time. Scrap and rework cost 4.6% and 7.8% of sales. Foundry scrap runs 0.5 to 25%. | Kept. Deliberately high so that defects appear within about 10 parts. On Auto-Run without lean tools the game passes 84% at QC. Setting every bay to 1% in Settings gives 93%, close to the survey. The rest is bad raw stock, set at 7% (an estimate). |
 | Lathe $2.00/s, VMC $2.20/s | Typical US rates are about [$80/h turning and $85/h 3-axis milling](https://swivl.tech/cost-guide/machining-and-manufacturing). | The order and ratio fit. If 1 s stands for 1 minute, both are about 50% high. The other bays' rates are estimates. |
 
+## Global estimate
+
+No measured worldwide average was found for OEE or scrap. The Settings level "Global estimate" is a fit to the figures below. All of them were seen as search summaries, not opened, and most come from the US and Europe.
+
+| Topic | Published | In the global estimate |
+|---|---|---|
+| OEE | Sweden: 51.5% across 98 companies and [65% across 23](https://research.chalmers.se/en/publication/246913). US machining survey: 65%, and 73% at top shops. The 85% "world class" figure is a target, not an average. | About 62% at the bottleneck |
+| Scrap and rework, machining | [2 to 3% of sales](https://www.americanmachinist.com/archive/features/article/21895573/12-key-performance-benchmarks), US, around 2006–08 | About 2% of parts scrapped, without casting |
+| Scrap, casting | [7% average across 11 South African foundries](https://ieomsociety.org/proceedings/2023zambia/124.pdf) | 5 to 8% with casting in the route |
+| Changeover | 52 to 90 min survey medians in US machine shops, [Top Shops](https://www.mmsonline.com/articles/top-shops-secrets-to-success). SMED cases save 12 to 79%. | Three times the default |
+| Rush premium | 20 to 50%, vendor and forum figures | 30% |
+
+## Tolerances
+
+| Game | Evidence | Result |
+|---|---|---|
+| Ø50 limits: IT8 ±0.020, IT9 ±0.031, IT11 ±0.080 mm | [ISO 286](https://host.engineersedge.com/international_tol.htm) at 30–50 mm: IT8 39, IT9 62, IT11 160 µm in total | Kept. IT8 is rounded from ±0.0195. |
+| Turning holds IT8 to IT11 | Supplier tables: IT7–9 finish turning, IT9–11 general | Kept |
+| Bearing seat p6, +26 to +42 µm, on a bore of −12 to 0 µm | p6 is confirmed for a 50 mm shaft. The bore limit is from memory (normal class). | Overlap of 26 to 54 µm, around the 29 to 41 µm used for the press force |
+| Holes within 0.10 mm of centre | Drawn as a Ø0.2 position zone, since position tolerance is a diameter | The limit is an estimate |
+| Good diameters grow as the tool wears | Reasoning: a worn edge cuts less | The amount is an estimate |
+
 ## From a working job shop
 
-Reported in conversation by one local shop, December 2026.
+Reported in conversation by one mid-sized shop in India, December 2026. Compared with the published figures above, its OEE is high and its changeovers are short, so it is a well-run shop and not an average one.
 
 | What they said | In the game |
 |---|---|
 | They track machines by OEE | The debrief shows availability, performance, quality and OEE for each machine, with its biggest loss. It counts only the time a machine had work, and shows loading separately. |
-| OEE is about 70 to 73%, lost mostly to availability or quality, because planning keeps machines loaded | With no lean tools on Auto-Run, the bottleneck averages 73% on Training (87% availability, 98% performance, 86% quality) and 78% on Real shop. Not tuned to match. |
+| OEE is about 70 to 73%, lost mostly to availability or quality, because planning keeps machines loaded | With no lean tools on Auto-Run, the bottleneck averages 73% on Training (87% availability, 98% performance, 86% quality) and 79% on Shop in India. Not tuned to match. |
 | Changeovers run from a few minutes to almost half an hour | Changeover grows with the part: half the usual time for a bushing, 2.25 times for a complex custom part. That is a spread of about 4.5 to 1. The real one is wider. |
 | A complex part can take a few hours, including CAD, tolerance and CNC programming work | "Complex" custom parts take twice a typical part's time. The real gap is far larger and would not fit a three-minute shift. Design and programming time is not modelled. |
 | Due date decides mostly, and sometimes customers who pay a premium | New queue rule: premium, then due date. Rush orders pay 25% more, which is an estimate and can be changed in Settings. |
 | Weekly planning: next week is almost fixed, the week after is flexible | Firm orders show 45 s before they arrive. Rush orders still arrive unannounced. |
 | Time per part depends on complexity. A skilled worker makes a small bushing within a minute. | Each part has a time factor, from 0.6 for a bushing to 1.2 for a valve body. The bushing being quick comes from the shop. The other factors are estimates. |
 | Order sizes vary. Simple orders can ship the same day, depending on capacity and backlog. | Already so: every order ships within the shift if the queues allow it. |
-| Almost 5% scrap, varying with product and cost | "Real shop" in Settings sets every bay to 1% defects, which scraps about 5%. The Training default scraps about 12%. |
+| Almost 5% scrap, varying with product and cost | "Shop in India" in Settings sets every bay to 1% defects, which scraps about 5%. The Training default scraps about 12%. |
 
 ## Simplifications to know about
 

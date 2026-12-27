@@ -136,7 +136,7 @@ export interface Sim {
   vsm: Record<string, Stream>; qc: Record<Verdict, number>;
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
-  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>> };
+  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[] };
   events: Ev[]; seq: number;
 }
 
@@ -162,7 +162,7 @@ export function createSim(o: { contract: number; T?: number; seed?: number; tool
   return {
     contract: o.contract, seed: o.seed ?? 7, T, t: 0, over: false, round: o.round ?? 1, tools: { ...NO_TOOLS, ...o.tools }, cap: o.cap ?? TIMES.cap,
     orders, units: [], st, vsm: {}, qc: { pass: 0, rework: 0, scrap: 0 }, nextUnit: 1, relSeq: 0, lastFeed: -99,
-    m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, wasted: 0, wastedRuns: 0, joined: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {} },
+    m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, wasted: 0, wastedRuns: 0, joined: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {}, meas: [] },
     events: [], seq: 0,
   };
 }
@@ -243,6 +243,9 @@ function rework(s: Sim, u: Unit, at: StationId) {
   send(s, u, at, back);
 }
 
+/** One size reading, from QC or from a bay that caught its own defect. `v` is the error as a share of the limit, so 1 sits exactly on it. */
+export interface Measure { part: PartId; kind: 'dia' | 'pos'; v: number }
+
 /** What an automatic cycle produces. Hands-on results come from the workbench instead. */
 function autoResult(s: Sim, id: StationId, u: Unit): Partial<Unit> {
   const m = s.st[id], n = IDS.indexOf(id) + (u.reworked ? 10 : 0);
@@ -251,8 +254,9 @@ function autoResult(s: Sim, id: StationId, u: Unit): Partial<Unit> {
   const bad = roll(s.seed, u.order, u.idx, n) < p, kind = roll(s.seed, u.order, u.idx, n + 40);
   const part = PARTS[u.part];
   if (id === 'lathe') {
+    // As the tool wears it cuts less, so good parts drift larger well before they fail.
     const tol = part.tol!, j = roll(s.seed, u.order, u.idx, n + 60);
-    if (!bad) return { defect: u.defect, dia: 50 + (j - 0.5) * tol, ra: part.ra! * (0.8 + j * 0.15) };
+    if (!bad) return { defect: u.defect, dia: 50 + (j * 0.6 - 0.5 + m.wear * 0.006) * tol, ra: part.ra! * (0.8 + j * 0.15) };
     if (m.wear > 60 && kind < 0.5) return { defect: u.defect ?? 'rough', dia: 50 + (j - 0.5) * tol, ra: part.ra! * 1.6 };
     return kind < 0.7 ? { defect: u.defect ?? 'oversize', dia: 50 + tol * (1.3 + j), ra: part.ra! * 0.9 } : { defect: u.defect ?? 'undersize', dia: 50 - tol * (1.3 + j), ra: part.ra! * 0.9 };
   }
@@ -267,11 +271,20 @@ function autoResult(s: Sim, id: StationId, u: Unit): Partial<Unit> {
 
 export const trueVerdict = (u: Unit): Verdict => (!u.defect ? 'pass' : DEFECTS[u.defect].fix === 'scrap' || u.reworked || (u.comps && DEFECTS[u.defect].at !== 'asm') ? 'scrap' : 'rework');
 
+/** Record a part's readings. A gearbox has none of its own, so the parts inside it are read instead. */
+function measure(s: Sim, u: Unit) {
+  for (const c of u.comps ?? [u]) {
+    if (c.dia > 0) s.m.meas.push({ part: c.part, kind: 'dia', v: (c.dia - 50) / PARTS[c.part].tol! });
+    if (c.pos > 0) s.m.meas.push({ part: c.part, kind: 'pos', v: c.pos / POS_TOL });
+  }
+}
+
 function complete(s: Sim, id: StationId) {
   const m = s.st[id], u = unitOf(s, m.cur)!;
   if (id === 'qc') {
     // Inspection is automatic and always right. It finds defects, it does not prevent them.
     const v = trueVerdict(u); s.qc[v]++;
+    measure(s, u);
     if (u.defect) s.m.finds[u.defect] = (s.m.finds[u.defect] ?? 0) + 1;
     m.cur = null; m.phase = 'idle';
     if (v === 'pass') { ev(s, 'pass', `${PARTS[u.part].name} passed`, id, u.id); send(s, u, 'qc', 'dock'); }
@@ -285,6 +298,7 @@ function complete(s: Sim, id: StationId) {
     if (s.tools.jidoka || DEFECTS[u.defect!].visible) {
       if (s.tools.jidoka) { s.m.jidoka++; ev(s, 'jidoka', `${DEFECTS[u.defect!].name} stopped at the source`, id, u.id); }
       s.m.finds[u.defect!] = (s.m.finds[u.defect!] ?? 0) + 1;
+      if (id === 'lathe' || id === 'mill') measure(s, u);
       m.cur = null; m.phase = 'idle';
       if (DEFECTS[u.defect!].fix === 'scrap') scrap(s, u, id); else rework(s, u, id);
       return;
@@ -550,8 +564,20 @@ for (const [id, label, unit, min, max, st, gap] of LIMITS) {
   prop(`${id}.hi`, `${label}, highest`, unit, +(min + gap).toFixed(2), max, st, WIN[id] as unknown as Record<string, number>, '1');
 }
 export type Config = Record<string, number>;
-/** About 5% scrap, as reported by a working job shop. */
+/** About 5% scrap, as reported by one mid-sized job shop in India. */
 export const REAL_SHOP: Config = { 'cast.fail': 1, 'forge.fail': 1, 'lathe.fail': 1, 'mill.fail': 1, 'weld.fail': 1, 'asm.fail': 1 };
+/** Fitted to published figures: scrap of 2 to 3% in machining and 7% in casting, long changeovers, and OEE near 60%. */
+export const GLOBAL: Config = { 'cast.fail': 10, 'forge.fail': 4, 'lathe.fail': 2, 'mill.fail': 2, 'weld.fail': 2, 'asm.fail': 2, stock: 3, 'setup.auto': 24, 'setup.hands': 12, premium: 30 };
+const preset = (name: string, note: string, set: Config) => ({
+  name, note,
+  on: (cfg: Config) => Object.keys({ ...GLOBAL, ...REAL_SHOP }).every(k => cfg[k] === set[k]),
+  apply: (cfg: Config): Config => { const c = { ...cfg }; for (const k in { ...GLOBAL, ...REAL_SHOP }) delete c[k]; return { ...c, ...set }; },
+});
+export const PRESETS = [
+  preset('Training', 'Defects are common, so one short shift has something to learn from. Stars count here.', {}),
+  preset('Global estimate', 'Our best fit to published figures, mostly from the US and Europe: OEE near 60%, 2 to 3% scrap in machining, 6 to 7% with casting, and long changeovers.', GLOBAL),
+  preset('Shop in India', 'One mid-sized job shop: about 5% scrap and quick changeovers. Better run than the global estimate.', REAL_SHOP),
+];
 let base: number[] | null = null, targets: (number | undefined)[] = [], changed = false;
 /** Values that differ from the defaults. The starting Kanban cap is the player's choice, so it doesn't count. */
 export const isChanged = () => changed;

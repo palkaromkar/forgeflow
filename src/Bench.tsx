@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFECTS, PARTS, routeOf, POS_TOL, STATIONS, WIN, isAluminium, cycleFor, setupFor, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
 import { PartIcon, PartShape, PART_COLOUR } from './Campus.tsx';
+import { Drawing, EdgeZoom, Fit, HoleTarget } from './Tolerance.tsx';
 import { beep } from './sound.ts';
 
 export type Result = Partial<Unit>;
@@ -24,6 +25,7 @@ function useHold(tap?: () => void) {
 }
 const HoldButton = ({ bind, children, colour }: { bind: object; children: ReactNode; colour: string }) => <button className="btn hold flex-1 min-w-[150px] !min-h-[56px] text-[17px]" style={{ background: colour, borderColor: colour, color: '#fff' }} {...bind}>{children}</button>;
 const Stage = ({ children, label }: { children: ReactNode; label: string }) => <svg viewBox="0 0 640 210" className="block w-full bg-[#f4f6f9]" role="img" aria-label={label}>{children}</svg>;
+const Pair = ({ children, part }: { children: ReactNode; part?: PartId }) => <div className="px-4 pt-3 grid sm:grid-cols-2 gap-3 items-start">{children}{part && <div className="hidden sm:block"><Drawing part={part} /></div>}</div>;
 const Row = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center gap-2 px-4 py-3">{children}</div>;
 const Read = ({ k, v, good }: { k: string; v: string; good?: boolean | null }) => <div><div className="text-[13px] text-mute">{k}</div><div className="num text-lg font-bold" style={{ color: good == null ? undefined : good ? '#15803d' : '#dc2626' }}>{v}</div></div>;
 
@@ -70,6 +72,7 @@ function Lathe({ sim, unit, done }: Play) {
     <div className="px-4 pt-3 flex flex-wrap gap-x-7 gap-y-1"><Read k={`Diameter, target 50.000 ±${tol.toFixed(3)}`} v={`${s.dia.toFixed(3)} mm`} good={s.dia > 50.5 ? null : Math.abs(s.dia - 50) <= tol} /><Read k={`Finish, max ${p.ra} µm`} v={`Ra ${s.ra.toFixed(1)}`} good={s.ra <= p.ra!} /><Read k="Tool wear, dress above 60%" v={`${Math.round(m.wear)}%`} good={m.wear > 60 ? false : null} /></div>
     <div className="px-4 pt-2"><div className="relative h-7 rounded-full bg-[#fef3c7] border border-line overflow-hidden"><i className="absolute inset-y-0 bg-[#bae6fd]" style={{ left: '56%', width: '14%' }} /><i className="absolute inset-y-0 bg-[#22c55e]" style={{ left: '77%', width: '11%' }} /><i className="absolute inset-y-0 bg-[#fca5a5]" style={{ left: '88%', width: '12%' }} /><b className="absolute inset-y-0 w-[5px] -ml-[2px] bg-ink" style={{ left: `${pos(s.dia)}%` }} /></div>
       <div className="relative h-5 text-[13px] font-bold"><span className="absolute left-0 text-warn">Stock</span><span className="absolute text-[#0369a1] -translate-x-1/2" style={{ left: '60%' }}>Switch to fine</span><span className="absolute text-ok -translate-x-1/2" style={{ left: '82%' }}>Stop</span><span className="absolute right-0 text-bad">Scrap</span></div></div>
+    <Pair part={unit.part}><EdgeZoom dia={s.dia} tol={tol} /></Pair>
     <Row><div className="seg"><button aria-pressed={feed === 'rough'} onClick={() => setFeed('rough')}>Rough</button><button aria-pressed={feed === 'fine'} onClick={() => setFeed('fine')}>Fine</button></div><button className="btn" aria-pressed={cool} onClick={() => setCool(!cool)}>Coolant {cool ? 'on' : 'off'}</button><button className="btn" onClick={() => { m.wear = 0; beep('ok'); }}>Dress tool</button><HoldButton bind={hold.bind} colour={feed === 'rough' ? '#0284c7' : '#0e7490'}>Hold to cut</HoldButton><button className="btn go !min-h-[56px] grow sm:grow-0" onClick={finish}>Done</button></Row>
   </>;
 }
@@ -160,6 +163,7 @@ function Mill({ unit, sim, done }: Play) {
         <g transform={`translate(${247 + (s.cut ? tx : 0)} ${69 + (s.cut ? ty : 0)})`}><circle r="17" fill="#e2e8f0" stroke="#475569" strokeWidth="3" /><path d="M-11 0h22M0 -11v22" stroke="#475569" strokeWidth="5" transform={`rotate(${s.time * 900})`} />{s.cut && !s.over && <path className="arc" d="M16 -12l16 -10m-14 20l20 6m-52 -18l-14 -10" stroke="#7dd3fc" strokeWidth="4" strokeLinecap="round" />}</g></>}</Stage>
     <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Work zero, within ${POS_TOL.toFixed(2)} mm`} v={s.zero === null ? 'Not set' : `${s.zero.toFixed(3)} mm`} good={s.zero === null ? null : good} /><Read k={`Chip load, ${lo.toFixed(2)} to ${hi.toFixed(2)} mm`} v={`${s.f.toFixed(3)} mm`} good={s.cut ? s.f >= lo && s.f <= hi : null} /><Read k="Pocket" v={`${Math.min(100, Math.round(s.x * 100))}%`} /></div>
     {s.cut ? <div className="px-4 pt-2"><Gauge v={s.f / 0.2} a={lo / 0.2} b={hi / 0.2} colour="#5eead4" /></div> : <p className="px-4 pt-2 font-semibold">{s.zero === null ? 'Touch off when the probe lines up with the green edge.' : good ? 'Zero is good. Start the cycle, then hold to raise the feed.' : 'That zero is off. Probe again, or every hole will be in the wrong place.'}</p>}
+    {!s.cut && <Pair part={unit.part}><HoleTarget off={s.zero} /></Pair>}
     <Row>{s.zero === null ? <HoldButton bind={hold.bind} colour="#0f766e">Touch off</HoldButton> : !s.cut ? <><button className="btn !min-h-[56px] flex-1" onClick={() => { s.zero = null; }}>Probe again</button><button className="btn go !min-h-[56px] flex-1" onClick={() => { s.cut = true; }}>Start cycle</button></> : <HoldButton bind={hold.bind} colour="#0f766e">Hold to raise feed</HoldButton>}</Row></>;
 }
 
@@ -193,6 +197,7 @@ function Assemble({ sim, done }: Play) {
     <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Press force, ${KN[0]} to ${KN[1]} kN`} v={`${(s.peak ?? s.f).toFixed(1)} kN`} good={s.peak === null ? null : seated} /><Read k="Bolts tight" v={`${s.order.length} of 4`} /></div>
     {s.peak === null && <div className="px-4 pt-2"><Gauge v={s.f / 30} a={KN[0] / 30} b={KN[1] / 30} colour="#a5b4fc" text={['Loose', 'Let go inside the band', 'Too hard']} /></div>}
     <p className="px-4 pt-2 font-semibold">{s.peak === null ? 'Hold to press the bearing up to the shoulder on the shaft.' : 'The shaft is in its housing. Now tighten the cover: after the first, go to the one diagonally opposite.'}</p>
+    {s.peak === null && <Pair><Fit /></Pair>}
     <Row>{s.peak === null ? <HoldButton bind={hold.bind} colour="#4338ca">Hold to press</HoldButton> : BOLTS.map((_, i) => <button key={i} className="btn flex-1 !min-h-[56px]" disabled={s.order.includes(i)} onClick={() => bolt(i)}>Bolt {i + 1}</button>)}</Row></>;
 }
 
