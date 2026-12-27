@@ -1,5 +1,7 @@
 # ForgeFlow — Final Pre-Build Validation, Lean Math & Engineering Spec
 
+> **Later corrections and sources: see [assumptions.md](assumptions.md).**
+>
 > **Purpose:** Single Source of Truth before we build Phase 1. Every formula, tolerance, temperature, cost ledger line, and Lean concept below is checked against real **ISO 286-1**, **ISO 1302**, **Lean Manufacturing**, and **workshop practice** so zero fake or contradictory numbers appear in the app.
 
 ---
@@ -9,7 +11,7 @@
 | # | Earlier Draft Issue | Verified Fix (Locked for Code) |
 | :--- | :--- | :--- |
 | **1** | `Ø 50 ±0.02 mm` was labeled *IT6* and `±0.05 mm` was labeled *IT9* | **Corrected to exact ISO 286-1 (`>30 to ≤50 mm` band):** `IT6 = 16 µm`, `IT7 = 25 µm`, `IT8 = 39 µm`, `IT9 = 62 µm`, `IT11 = 160 µm`. Standard lathe turning realistically holds **`IT11 (±0.080)`**, **`IT9 (±0.031)`**, and **`IT8 (±0.020)`** *(with `IT6–IT7` noted as future Grinding/Reaming bay!)*. |
-| **2** | Early UX note had Forging at `950–1,080°C`, while Section 9 had `1,100–1,250°C` | **Locked to carbon-steel hot forging:** initial **`1,100–1,250°C`**, never finish below **`850–900°C`**. |
+| **2** | Early UX note had Forging at `950–1,080°C`, while Section 9 had `1,100–1,230°C` | **Locked to carbon-steel hot forging:** initial **`1,100–1,230°C`**, never finish below **`850–900°C`**. |
 | **3** | *Spacer Bushing* showed `Ra ≤ 6.3 µm` in demo vs. `Ra ≤ 3.2 µm` in spec | **Locked:** *Spacer Bushing* = **`Ø 50.000 ±0.080 mm (js11 / IT11)`, `Ra ≤ 3.2 µm`** — follows universal **Rough → Fine** Lathe rule. |
 | **4** | Mockup showed generic `"Wasted 1x Lathe run (-$45)"` | **Locked to exact ledger math:** every cost number in-game is computed strictly from `time × station_rate + material + rework + WIP_holding + coolant`. |
 
@@ -31,7 +33,7 @@
 
 ### B. Primary Shaping / Joining Bays (Single Focused Pass → Allowance to Lathe/QC)
 - **Sand Casting (A356 Aluminum):** Melt `557–613°C`; pour window **`680–750°C`** *(optimal finish `680–700°C`)* + laminar fill rate → leaves `+2.0 mm` radial machining allowance.
-- **Closed-Die Forging (Carbon Steel):** Initial **`1,100–1,250°C`**, min finish **`850°C`** → near-net shape + flash trim → leaves `+1.5 mm` allowance *(poor trim adds `+1.0 mm` extra Lathe roughing stock!)*.
+- **Closed-Die Forging (Carbon Steel):** Initial **`1,100–1,230°C`**, min finish **`850°C`** → near-net shape + flash trim → leaves `+1.5 mm` allowance *(poor trim adds `+1.0 mm` extra Lathe roughing stock!)*.
 - **Welding (MIG / SMAW Fabrication):** Shielding gas **`22–30 CFH`**, MIG travel speed **`14–19 IPM`** → clean bead; precision faces route to **Lathe**, structural brackets route to **QC**.
 
 ---
@@ -103,7 +105,7 @@ Instead of dumping a textbook wall on screen, Lean knowledge surfaces **right wh
 ## 5. Final Pre-Build Checklist (All Green ✅)
 
 - [x] **Exact ISO 286-1 (`>30–50 mm`)** & **$R_a$** numbers verified and aligned across docs.
-- [x] **Carbon steel Forging (`1,100–1,250°C` / ≥`850°C`), A356 Casting (`680–750°C`), MIG Welding (`22–30 CFH` / `14–19 IPM`)** verified.
+- [x] **Carbon steel Forging (`1,100–1,230°C` / ≥`850°C`), A356 Casting (`680–750°C`), MIG Welding (`22–30 CFH` / `14–19 IPM`)** verified.
 - [x] **Single primary pass** for Cast/Forge/Weld → **mandatory 2-pass Rough → Fine** at Lathe.
 - [x] **Little's Law, Takt Time, PCE, FPY/RTY, OEE & exact P&L Ledger** all reconciled mathematically.
 - [x] **Light-first Sunlit Isometric Campus** + **Macro ↔ Micro Drill-Down (Tactical Pause default in Solo, Live 1× in Multiplayer)**.

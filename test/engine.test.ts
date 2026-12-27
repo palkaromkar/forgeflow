@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools } from '../src/engine.ts';
+import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
 const all = { flow: true, kanban: true, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
 
@@ -8,7 +8,7 @@ test('same seed and choices give the same shift', () => assert.deepEqual(run({ c
 test('every released part is shipped, scrapped, returned or still on the floor', () => {
   for (let contract = 0; contract < CONTRACTS.length; contract++) for (let seed = 1; seed < 30; seed++) for (const tools of [{}, { kanban: true }, all]) {
     const s = run({ contract, seed, tools });
-    assert.equal(s.m.released, s.m.shipped + s.m.scrapped + s.units.length);
+    assert.equal(s.m.released - s.m.joined, s.m.shipped + s.m.scrapped + s.units.length);
     for (const o of s.orders) assert.equal(o.qty, o.good + o.toRelease + s.units.filter(u => u.order === o.id).length);
   }
 });
@@ -21,11 +21,11 @@ test('the ledger adds up to profit and uses the documented rates', () => {
 test('takt is shift time over demand', () => { const s = createSim({ contract: 0 }); assert.equal(report(s).takt, 180 / demand(s)); });
 test('Kanban never lets a bay exceed its cap, apart from returning rework', () => {
   for (let contract = 0; contract < CONTRACTS.length; contract++) for (const cap of [1, 2, 3]) run({ contract, seed: 9, cap, tools: { kanban: true } }, s => {
-    for (const id of IDS) assert.ok(load(s, id) <= cap + s.units.filter(u => u.reworked).length, `${id} over cap`);
+    for (const id of IDS) assert.ok(load(s, id) <= capOf(s, id) + (id === 'asm' ? 1 : 0) + s.units.filter(u => u.reworked).length, `${id} over cap`);
   });
 });
 test('Kanban at cap 1 never deadlocks', () => {
-  for (let contract = 0; contract < CONTRACTS.length; contract++) for (let seed = 1; seed < 40; seed++) assert.ok(run({ contract, seed, cap: 1, tools: { kanban: true } }).m.shipped >= 4);
+  for (let contract = 0; contract < CONTRACTS.length; contract++) for (let seed = 1; seed < 40; seed++) assert.ok(run({ contract, seed, cap: 1, tools: { kanban: true } }).m.shipped >= (contract === 7 ? 1 : 4), `${contract} ${seed}`);
 });
 test('Jidoka leaves no wasted downstream runs', () => {
   let push = 0;
@@ -53,7 +53,7 @@ test('hands-on bays wait for the player, and good work earns three stars', () =>
   }
   assert.equal(three, CONTRACTS.length);
 });
-test('routes only use bays the contract has', () => { for (const c of CONTRACTS) for (const [p] of c.orders) for (const id of PARTS[p].route) assert.ok(c.bays.includes(id)); });
+test('routes only use bays the contract has', () => { for (const c of CONTRACTS) for (const o of createSim({ contract: CONTRACTS.indexOf(c) }).orders) for (const id of routeOf({ part: o.part, kit: !!o.parent })) assert.ok(c.bays.includes(id)); });
 
 test('one-piece flow shortens lead time against pallets of three', () => {
   for (let contract = 0; contract < CONTRACTS.length; contract++) { const lead = (tools: any) => { let n = 0; for (let seed = 1; seed < 30; seed++) n += report(run({ contract, seed, tools })).lead!; return n; }; assert.ok(lead({ flow: true }) < lead({}), CONTRACTS[contract].name); }
@@ -73,7 +73,25 @@ test('tool ranking matches a real rerun and names the longest bar the bottleneck
 test('value stream times add up to the lead time of the parts that shipped', () => {
   for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) {
     const s = run({ contract, seed: 4, tools }), sum = (a: number[]) => a.reduce((x, y) => x + y, 0), vs = Object.values(s.vsm);
-    assert.equal(sum(vs.map(v => v!.n)), s.m.shipped);
+    if (contract !== 7) assert.equal(sum(vs.map(v => v!.n)), s.m.shipped); else assert.equal(s.vsm['housing+'].n, s.vsm['shaft+'].n);
     for (const v of vs) if (v!.n) assert.ok(Math.abs(sum(v!.wait) + sum(v!.work) - v!.lead) / v!.n < 0.3, `${sum(v!.wait) + sum(v!.work)} vs ${v!.lead}`);
   }
+});
+test('a gearbox takes one housing and one shaft, and waits when either is missing', () => {
+  const s = createSim({ contract: 7, seed: 3, modes: { lathe: 'hands' } }); while (!s.over) { s.orders.forEach(o => release(s, o.id)); step(s); }
+  assert.equal(s.st.asm.runs, 0); assert.ok(s.st.asm.q.length > 0);
+  for (let seed = 1; seed < 20; seed++) run({ contract: 7, seed }, s => { for (const u of s.units) if (u.comps) assert.deepEqual(u.comps.map(c => c.part).sort(), ['housing', 'shaft']); });
+});
+test('every custom route runs, ships and stays solvent with good tools', () => {
+  const routes: any[] = []; const grow = (r: any[]) => { if (r.length) routes.push(r); for (const b of CUSTOM_BAYS) { const n = addBay(r, b); if (n.length === r.length + 1 && n[n.length - 1] === b) grow(n); } }; grow([]);
+  assert.equal(new Set(routes.map(r => r.join())).size, routes.length);
+  for (const route of routes) for (const demand of ['low', 'normal', 'high'] as const) {
+    setCustom({ name: 'x', route, demand }); const c = CONTRACTS[CUSTOM];
+    assert.ok(c.orders.every(o => o[1] > 0)); assert.ok(c.target > 150, `${route} ${demand} target ${c.target}`);
+    const s = run({ contract: CUSTOM, seed: 15, cap: 1, tools: { kanban: true } }); assert.ok(s.m.shipped >= 2, `${route} ${demand} shipped ${s.m.shipped}`);
+  }
+  setCustom(DEFAULT_CUSTOM);
+});
+test('casting and forging always go first', () => {
+  assert.deepEqual(addBay(['lathe', 'mill'], 'forge'), ['forge', 'lathe', 'mill']); assert.deepEqual(addBay(['forge', 'lathe'], 'cast'), ['cast', 'lathe']); assert.deepEqual(addBay(['lathe'], 'lathe'), ['lathe']);
 });

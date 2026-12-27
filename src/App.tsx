@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFECTS, CONTRACTS, CONTRACT_ORDER, IDS, NO_TOOLS, doNext, rankTools, unitOf, PARTS, STATIONS, createSim, cycleOf, demand, dress, load, onItsWay, price, release, report, startRun, step, takt, type Mode, type Defect, type Report, type Sim, type StationId, type ToolId, type Tools } from './engine.ts';
+import { DEFECTS, CONTRACTS, CONTRACT_ORDER, CUSTOM, CUSTOM_BAYS, DEFAULT_CUSTOM, addBay, flowsOf, setCustom, type Custom, IDS, NO_TOOLS, doNext, rankTools, unitOf, PARTS, STATIONS, createSim, cycleOf, demand, dress, load, onItsWay, price, release, report, startRun, step, takt, type Mode, type PartId, type Defect, type Report, type Sim, type StationId, type ToolId, type Tools } from './engine.ts';
 import Campus, { PartIcon } from './Campus.tsx';
 import Vsm from './Vsm.tsx';
 import Bench, { type Result } from './Bench.tsx';
@@ -7,21 +7,24 @@ import { beep, setMuted } from './sound.ts';
 
 type Clock = 'pause' | 'half' | 'live';
 interface Round { round: number; tools: Tools; cap: number; profit: number; lead: number | null; wip: number; onTime: number; rty: number; stars: boolean[] }
-interface Save { v: 1; best: Record<number, { profit: number; stars: number }>; contract: number; T: number; clock: Clock; muted: boolean; rounds: Round[]; modes: Partial<Record<StationId, Mode>>; screen: 'home' | 'setup' | 'play' | 'debrief'; sim: Sim | null }
+interface Save { v: 1; best: Record<number, { profit: number; stars: number }>; contract: number; T: number; clock: Clock; muted: boolean; rounds: Round[]; modes: Partial<Record<StationId, Mode>>; screen: 'home' | 'setup' | 'play' | 'debrief'; sim: Sim | null; custom: Custom }
 const KEY = 'forgeflow-v1';
-const fresh: Save = { v: 1, best: {}, contract: 0, T: 180, clock: 'pause', muted: false, rounds: [], modes: { lathe: 'hands', qc: 'auto', forge: 'auto', cast: 'auto', weld: 'auto' }, screen: 'home', sim: null };
+const fresh: Save = { v: 1, best: {}, contract: 0, T: 180, clock: 'pause', muted: false, rounds: [], modes: { lathe: 'hands', qc: 'auto', forge: 'auto', cast: 'auto', weld: 'auto' }, screen: 'home', sim: null, custom: DEFAULT_CUSTOM };
 const restore = (): Save => { try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (s?.v === 1) {
-  // Shifts saved before the value stream map can't be resumed. Stars and settings carry over.
-  if (s.sim && !('vsm' in s.sim)) Object.assign(s, { sim: null, rounds: [], screen: 'setup' });
+  // Shifts saved before the assembly bay can't be resumed. Stars and settings carry over.
+  if (s.sim && !('asm' in (s.sim.st ?? {}))) Object.assign(s, { sim: null, rounds: [], screen: 'setup' });
+  if (s.custom) setCustom(s.custom);
   return { ...fresh, ...s };
 } } catch { /* storage unavailable */ } return { ...fresh }; };
+const first = (p: PartId) => [...new Set(flowsOf(p).map(f => STATIONS[f.route[0]].name))].join(' and ');
+const path = (r: StationId[]) => r.map(x => STATIONS[x].name).join(' → ');
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString()}`;
 const mmss = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 const TOOL: Record<ToolId, [string, string, string]> = {
   flow: ['One-piece flow', 'Each part moves on as soon as it is done.', 'Without it, parts wait for a pallet of three.'],
-  kanban: ['Kanban pull', 'A bay only accepts work while it is under its cap.', 'A cap set too low starves the bottleneck.'],
+  kanban: ['Kanban pull', 'Cards cap the work waiting at each bay, whatever the part.', 'A cap set too low starves the bottleneck. With many different parts, this shared cap suits a job shop better than a Kanban for each part number.'],
   jidoka: ['Jidoka', 'A bay stops a bad part where it is made.', 'Pays off most when defects hide until QC.'],
-  smed: ['SMED', 'Prepare the next setup while the machine runs. Changeovers take a third of the time.', 'No help if you only make one part.'],
+  smed: ['SMED', 'Prepare the next setup while the machine runs. Changeovers take less than half the time.', 'No help if you only make one part.'],
   poka: ['Poka-yoke', 'Fixtures and stops block the usual mistakes, by hand and on Auto-Run.', 'Fewer defects, but it does not catch the rest.'],
   tpm: ['TPM', 'Planned care prevents the breakdown and cuts tool wear.', 'Matters most when the lathe is the bottleneck.'],
   cell: ['Cell layout', 'Bays sit in route order, so parts travel less.', 'A small gain unless queues are already short.'],
@@ -34,7 +37,7 @@ export default function App() {
   const g = useRef<Save>(null!); if (!g.current) { g.current = restore(); setMuted(g.current.muted); }
   const s = g.current, [, draw] = useState(0), paint = () => draw(n => n + 1);
   const [paused, setPaused] = useState(!!s.sim && s.screen === 'play'), [bench, setBench] = useState<StationId | null>(null), [sel, setSel] = useState<StationId | null>(null), [drawer, setDrawer] = useState(false), [speed, setSpeed] = useState(1), [ff, setFf] = useState(false), [focus, setFocus] = useState<number | null>(null);
-  const demo = useRef<Sim>(null!); if (!demo.current) { demo.current = createSim({ contract: 4, T: 360, seed: 11 }); for (let i = 0; i < 450; i++) tickDemo(demo.current); }
+  const demo = useRef<Sim>(null!); if (!demo.current) { demo.current = createSim({ contract: 7, T: 360, seed: 11 }); for (let i = 0; i < 450; i++) tickDemo(demo.current); }
   const seen = useRef(s.sim?.seq ?? 0), ctl = useRef({ paused, bench, speed, ff }); ctl.current = { paused, bench, speed, ff };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(g.current)); } catch { /* play on without saving */ } };
   const set = (p: Partial<Save>) => { Object.assign(g.current, p); save(); paint(); };
@@ -43,7 +46,7 @@ export default function App() {
     let id = 0, last = performance.now(), acc = 0, saved = 0;
     const loop = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000), c = ctl.current, G = g.current; last = now;
-      if (G.screen === 'home' || G.screen === 'setup') { tickDemo(demo.current, dt); if (demo.current.over) demo.current = createSim({ contract: 4, T: 360, seed: 11 }); }
+      if (G.screen === 'home' || G.screen === 'setup') { tickDemo(demo.current, dt); if (demo.current.over) demo.current = createSim({ contract: 7, T: 360, seed: 11 }); }
       else if (G.screen === 'play' && G.sim && !G.sim.over && !c.paused) {
         if (c.ff && c.bench) { const st = G.sim.st[c.bench]; if (st.phase === 'ready' && st.downLeft <= 0 || !onItsWay(G.sim, c.bench)) { ctl.current.ff = false; setFf(false); } }
         acc += dt * (c.bench && c.ff ? (G.sim.st[c.bench].phase === 'setup' ? 2.6 : 6) : c.bench ? (G.clock === 'pause' ? 0 : G.clock === 'half' ? 0.5 : 1) : c.speed);
@@ -78,12 +81,12 @@ export default function App() {
   if (s.screen === 'debrief' && s.sim) return <Debrief save={s} onRound={(tools, cap, round) => start(s.contract, tools, cap, round, s.rounds)} onDone={() => set({ screen: 'setup', sim: null, rounds: [] })} />;
   if (s.screen !== 'play' || !s.sim) return <div className="relative h-full"><Campus sim={demo.current} bays={IDS} quiet />
     {s.screen === 'home' ? <div className="absolute inset-0 flex flex-col justify-end items-start p-5 sm:p-10 pointer-events-none"><div className="pill !rounded-3xl p-6 sm:p-7 max-w-[430px] pointer-events-auto">
-      <h1 className="text-[44px] leading-none font-extrabold tracking-tight">ForgeFlow</h1><p className="mt-3 text-[17px]">Run a metalworking shop. Pour, forge, turn, mill and weld real parts, then fix the flow with eight lean tools.</p>
+      <h1 className="text-[44px] leading-none font-extrabold tracking-tight">ForgeFlow</h1><p className="mt-3 text-[17px]">Run a metalworking shop. Pour, forge, turn, mill, weld and assemble real parts, then fix the flow with eight lean tools.</p>
       <button className="btn go mt-5 w-full !min-h-[54px] text-[17px]" onClick={() => set({ screen: 'setup' })}>Play solo shift</button></div></div>
       : <Setup save={s} set={set} onStart={(c, hands) => start(c, NO_TOOLS, 2, 1, [], hands)} />}</div>;
 
   const sim = s.sim, c = CONTRACTS[sim.contract], tk = takt(sim), r = report(sim), m = sel && sim.st[sel], inUse = sel && c.bays.includes(sel);
-  const tickets = sim.orders.filter(o => o.arr <= sim.t && o.good < o.qty).sort((a, b) => (a.rel === null ? 0 : 1) - (b.rel === null ? 0 : 1) || a.due - b.due), upcoming = sim.orders.find(o => o.arr > sim.t);
+  const tickets = sim.orders.filter(o => !o.parent && o.arr <= sim.t && o.good < o.qty).sort((a, b) => (a.rel === null ? 0 : 1) - (b.rel === null ? 0 : 1) || a.due - b.due), upcoming = sim.orders.find(o => !o.parent && o.arr > sim.t);
   const last = sim.events.at(-1);
   const shown = tickets.find(o => o.id === focus) ?? tickets[0], active = [...new Set(tickets.filter(o => o.rel !== null).map(o => o.part))];
   const routes = [...active.filter(p => p !== shown?.part).map(part => ({ part, strong: false })), ...(shown ? [{ part: shown.part, strong: true }] : [])];
@@ -91,9 +94,9 @@ export default function App() {
   const yours = c.bays.filter(b => sim.st[b].mode === 'hands' && sim.st[b].phase === 'ready' && sim.st[b].downLeft <= 0).sort((a, b) => load(sim, b) - load(sim, a))[0], toSend = tickets.find(o => o.rel === null);
   const worn = c.bays.includes('lathe') && sim.st.lathe.wear > 60 && !sim.st.lathe.wantDress && sim.st.lathe.phase !== 'dress';
   const send = (id: number) => { release(sim, id); setFocus(id); beep('hit'); paint(); };
-  const move = toSend && !yours ? { text: `${toSend.qty} × ${PARTS[toSend.part].name} ordered. First stop: ${STATIONS[PARTS[toSend.part].route[0]].name}.`, label: `Release ${toSend.qty}`, go: () => send(toSend.id) }
+  const move = toSend && !yours ? { text: `${toSend.qty} × ${PARTS[toSend.part].name} ordered. First stop${PARTS[toSend.part].kit ? 's' : ''}: ${first(toSend.part)}.`, label: `Release ${toSend.qty}`, go: () => send(toSend.id) }
     : worn ? { text: 'The lathe tool is worn, so parts will fail.', label: 'Fit a new tool', go: () => { dress(sim); paint(); } }
-    : yours ? { text: `${PARTS[unitOf(sim, sim.st[yours].cur)!.part].name} is at the ${STATIONS[yours].name === 'VMC' ? 'VMC' : STATIONS[yours].name.toLowerCase() + ' bay'}, waiting for you.`, label: `Start ${STATIONS[yours].name}`, go: () => open(yours) } : null;
+    : yours ? { text: yours === 'asm' ? 'A housing and a shaft are at Assembly, ready to join.' : `${PARTS[unitOf(sim, sim.st[yours].cur)!.part].name} is at the ${STATIONS[yours].name === 'VMC' ? 'VMC' : STATIONS[yours].name.toLowerCase() + ' bay'}, waiting for you.`, label: `Start ${STATIONS[yours].name}`, go: () => open(yours) } : null;
   return <div className="relative h-full overflow-clip">
     <Campus sim={sim} bays={c.bays} selected={sel} routes={routes} onSelect={id => { setSel(sel === id ? null : id); setDrawer(false); }} onOpen={open} nudge={!sel ? yours : null} />
     <div className="absolute top-3 inset-x-3 flex flex-wrap items-center gap-2 z-10 pointer-events-none [&>*]:pointer-events-auto">
@@ -103,12 +106,13 @@ export default function App() {
     {move && !bench && !paused && <div className="absolute left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 top-[124px] sm:top-[70px] z-10 rounded-2xl bg-cobalt text-white pl-4 pr-1.5 py-1.5 flex items-center gap-3 shadow-lg sm:w-max sm:max-w-[600px]"><span className="font-bold flex-1">{move.text}</span><button className="btn shrink-0" onClick={move.go}>{move.label}</button></div>}
     {!bench && last && sim.t - last.t < 3.5 && ['rush', 'jam'].includes(last.kind) && <p role="status" className="absolute left-1/2 -translate-x-1/2 top-[196px] sm:top-[136px] z-10 rounded-xl text-white font-bold px-4 py-2 w-max max-w-[72vw]" style={{ background: last.kind === 'rush' ? '#7c3aed' : '#dc2626' }}>{last.text}</p>}
 
-    <div className="absolute bottom-0 inset-x-0 z-10 p-3 pointer-events-none"><div className="flex items-end gap-2 [&>*]:pointer-events-auto">
-      <div className="flex-1 min-w-0 flex gap-2 overflow-x-auto p-1 -m-1" aria-label="Order tickets">
-        {tickets.map(o => { const left = o.due - sim.t, mine = sim.units.filter(u => u.order === o.id && u.to !== 'dock'), on = shown?.id === o.id; return <article key={o.id} onClick={() => setFocus(o.id)} className="pill shrink-0 w-[264px] p-3 cursor-pointer" style={{ boxShadow: on ? `0 0 0 2.5px ${o.rush ? '#7c3aed' : '#1d6fe2'}` : undefined }}>
+    <div className="absolute bottom-0 inset-x-0 z-10 p-3 pointer-events-none"><div className="flex flex-col-reverse sm:flex-row items-end gap-2 [&>*]:pointer-events-auto">
+      <div className="w-full sm:w-auto sm:flex-1 min-w-0 flex gap-2 overflow-x-auto p-1 -m-1" aria-label="Order tickets">
+        {tickets.map(o => { const left = o.due - sim.t, mine = sim.units.filter(u => u.order === o.id && u.to !== 'dock'), on = shown?.id === o.id; return <article key={o.id} onClick={() => setFocus(o.id)} className={`pill shrink-0 p-3 cursor-pointer ${PARTS[o.part].kit || PARTS[o.part].route.length > 4 ? 'w-[312px]' : 'w-[264px]'}`} style={{ boxShadow: on ? `0 0 0 2.5px ${o.rush ? '#7c3aed' : '#1d6fe2'}` : undefined }}>
           <div className="flex items-center gap-2"><PartIcon part={o.part} size={34} /><div className="min-w-0 flex-1"><b className="block leading-tight truncate">{o.rush && 'Rush: '}{PARTS[o.part].name}</b><span className="text-[14px] font-bold"><span className="num">{o.good}/{o.qty}</span> shipped</span></div><span className="text-right text-[14px] font-bold"><span className="num block" style={{ color: left < 0 ? '#dc2626' : left < 25 ? '#b45309' : undefined }}>{left < 0 ? 'Late' : mmss(left)}</span><span className="num">{usd(price(o))}</span></span></div>
-          <ol className="flex gap-1 mt-2" aria-label="Where the parts are">{PARTS[o.part].route.map((b, i) => { const n = mine.filter(u => u.step === i).length; return <li key={b} className="flex-1 rounded-lg px-1 py-1 text-center text-[13px] font-semibold leading-tight" style={{ background: n ? '#1d6fe2' : '#eef2f7', color: n ? '#fff' : '#4a5a70' }}>{STATIONS[b].name}<span className="num block font-bold">{n || '·'}</span></li>; })}</ol>
-          {o.rel === null ? <button className="btn go w-full mt-2" onClick={e => { e.stopPropagation(); send(o.id); }}>Release {o.qty} to {STATIONS[PARTS[o.part].route[0]].name}</button> : o.toRelease > 0 && <p className="mt-1.5 text-[14px] font-semibold text-mute">{o.toRelease} more to release{sim.tools.kanban ? ', waiting for a Kanban slot' : ''}</p>}</article>; })}
+          {sim.orders.filter(k => k.parent === o.id).map(k => <Stops key={k.id} name={PARTS[k.part].name.split(' ').pop()!} stops={[...PARTS[k.part].route.filter(b => b !== 'qc').map(b => STATIONS[b].name), 'Ready']} count={i => sim.units.filter(u => u.order === k.id && u.step === i).length} />)}
+          <Stops name={PARTS[o.part].kit ? 'Joined' : undefined} stops={PARTS[o.part].route.map(b => STATIONS[b].name)} count={i => mine.filter(u => u.step === i).length} />
+          {o.rel === null ? <button className="btn go w-full mt-2" onClick={e => { e.stopPropagation(); send(o.id); }}>Release {o.qty} to {first(o.part)}</button> : o.toRelease > 0 && !PARTS[o.part].kit && <p className="mt-1.5 text-[14px] font-semibold text-mute">{o.toRelease} more to release{sim.tools.kanban ? ', waiting for a Kanban slot' : ''}</p>}</article>; })}
         {!tickets.length && <div className="pill p-3 font-bold">{upcoming ? `Next order in ${Math.ceil(upcoming.arr - sim.t)} s` : 'All orders shipped. Fast-forward to the debrief.'}</div>}</div>
       <button className="pill h-12 px-4 font-bold shrink-0 cursor-pointer" aria-expanded={drawer} onClick={() => { setDrawer(!drawer); setSel(null); }}>Report</button></div></div>
 
@@ -122,7 +126,7 @@ export default function App() {
         <dl className="grid grid-cols-3 gap-2 mt-3">{([['● Passed', sim.qc.pass, '#15803d'], ['▲ Rework', sim.qc.rework, '#b45309'], ['■ Scrapped', sim.qc.scrap, '#dc2626']] as const).map(([k, v, col]) => <div key={k} className="rounded-lg bg-wash p-2"><dt className="text-[13px] font-bold" style={{ color: col }}>{k}</dt><dd className="num text-xl font-bold">{v}</dd></div>)}</dl>
         <b className="block text-[14px] mt-3">Defects found this shift</b>{Object.keys(sim.m.finds).length ? <ul className="mt-1 text-[14px]">{(Object.entries(sim.m.finds) as [Defect, number][]).sort((a, b) => b[1] - a[1]).map(([d, n]) => <li key={d} className="flex justify-between gap-3 border-b border-line py-1"><span>{DEFECTS[d].name}</span><span className="font-bold whitespace-nowrap">{STATIONS[DEFECTS[d].at].name} <span className="num">{n}</span></span></li>)}</ul> : <p className="text-[14px] text-mute">None yet.</p>}</> : inUse ? <><p className="text-[14px] text-mute"><span className="num">{load(sim, sel)}</span> here or arriving, takt <span className="num">{tk.toFixed(0)} s</span>, cycle <span className="num">{STATIONS[sel][m.mode]} s</span>{m.last && `, set up for ${PARTS[m.last].name}`}</p>
         <div className="seg mt-3 w-full [&>button]:flex-1"><button aria-pressed={m.mode === 'hands'} onClick={() => { m.mode = 'hands'; paint(); }}>{sel === 'lathe' ? 'Manual' : 'Hands-on'}</button><button aria-pressed={m.mode === 'auto'} onClick={() => { m.mode = 'auto'; paint(); }}>{sel === 'lathe' ? 'CNC program' : 'Auto-Run'}</button></div>
-        <p className="text-[14px] mt-2">{m.mode === 'auto' ? 'Fast on repeat orders. Changeovers take 4 s longer, and it misses bad stock.' : 'You make each part. Short changeovers, and you can correct for bad stock.'}</p>
+        <p className="text-[14px] mt-2">{sel === 'asm' && <b className="block">Joins one housing and one shaft into a gearbox. </b>}{m.mode === 'auto' ? 'Fast on repeat orders. Changeovers take 4 s longer, and it misses bad stock.' : 'You make each part. Short changeovers, and you can correct for bad stock.'}</p>
         {sel === 'lathe' && <div className="flex items-center gap-3 mt-2"><span className="text-[14px] font-bold flex-1">Tool wear <span className="num" style={{ color: m.wear > 60 ? '#dc2626' : undefined }}>{Math.round(m.wear)}%</span>{m.wear > 60 && ' ▲ dress it now'}</span><button className="btn" disabled={m.wantDress || m.phase === 'dress'} onClick={() => { dress(sim); paint(); }}>{m.wantDress ? 'Queued' : 'Dress, 3 s'}</button></div>}
         {m.q.length > 0 && <div className="mt-3"><b className="text-[14px]">Waiting here</b><ul className="mt-1 grid gap-1">{m.q.slice(0, 5).map((q, i) => { const u = unitOf(sim, q)!; return <li key={q} className="flex items-center gap-2 rounded-lg bg-wash pl-2"><PartIcon part={u.part} size={26} /><span className="flex-1 text-[14px] font-semibold">{PARTS[u.part].name}{u.reworked && ', rework'}</span>{i > 0 && <button className="btn !min-h-[40px] text-[14px]" onClick={() => { doNext(sim, sel, q); paint(); }}>Do first</button>}</li>; })}</ul></div>}
         <button className="btn go w-full mt-3" onClick={() => open(sel)}>{m.mode === 'auto' ? 'Take over by hand' : 'Open station'}</button></> : <><p className="mt-1">No part in this contract needs {STATIONS[sel].name}. To work this bay, start one of these:</p><div className="grid gap-2 mt-3">{CONTRACT_ORDER.filter(i => CONTRACTS[i].bays.includes(sel)).slice(0, 2).map(i => <button key={i} className="btn" onClick={() => start(i, NO_TOOLS, 2, 1, [], sel)}>{CONTRACTS[i].name}</button>)}</div></>}</div>}
@@ -133,22 +137,45 @@ export default function App() {
     {paused && <div className="absolute inset-0 z-30 grid place-items-center p-4" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}><div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-[340px] grid gap-2"><h2 className="font-extrabold text-2xl mb-1">Shift paused</h2><button className="btn go" autoFocus onClick={() => setPaused(false)}>Resume shift</button><button className="btn" onClick={() => start(sim.contract, sim.tools, sim.cap, sim.round, s.rounds)}>Restart round</button><button className="btn" onClick={() => { setMuted(!s.muted); set({ muted: !s.muted }); }}>{s.muted ? 'Turn sound on' : 'Turn sound off'}</button><button className="btn" onClick={() => { setPaused(false); set({ screen: 'setup', sim: null, rounds: [] }); }}>Leave shift</button></div></div>}
   </div>;
 }
+/** One row of stops on a ticket, with how many pieces are at each. */
+function Stops({ name, stops, count }: { name?: string; stops: string[]; count: (i: number) => number }) {
+  return <div className={name ? 'mt-1 flex items-center gap-1.5' : 'mt-2'}>{name && <span className="w-[54px] shrink-0 text-[13px] font-bold text-mute">{name}</span>}<ol className="flex-1 flex gap-1" aria-label={`Where the ${name ?? 'parts'} are`}>{stops.map((b, i) => { const n = count(i); return <li key={b} className="flex-1 min-w-0 rounded-lg px-0.5 py-1 text-center text-[13px] font-semibold leading-tight whitespace-nowrap" style={{ background: n ? '#1d6fe2' : '#eef2f7', color: n ? '#fff' : '#4a5a70' }}><span className={name ? 'mr-1' : 'block'}>{b}</span><span className="num font-bold">{n || '·'}</span></li>; })}</ol></div>;
+}
 function tickDemo(d: Sim, dt = 0.1) { for (const o of d.orders) release(d, o.id); if (d.st.lathe.wear > 55) dress(d); step(d, dt); }
 
 function Setup({ save: s, set, onStart }: { save: Save; set: (p: Partial<Save>) => void; onStart: (c: number, hands: StationId | null) => void }) {
-  const [pick, setPick] = useState(s.contract), [bay, setBay] = useState<StationId | null>(CONTRACTS[s.contract].hands), c = CONTRACTS[pick], total = Object.values(s.best).reduce((n, b) => n + b.stars, 0);
-  const choose = (i: number) => { setPick(i); setBay(CONTRACTS[i].hands); };
+  const detail = useRef<HTMLDivElement>(null), [route, setRoute] = useState(s.custom.route), [pick, setPick] = useState(s.contract), [bay, setBay] = useState<StationId | null>(CONTRACTS[s.contract].hands), c = CONTRACTS[pick], total = CONTRACT_ORDER.reduce((n, i) => n + (s.best[i]?.stars ?? 0), 0), own = pick === CUSTOM, empty = own && !route.length;
+  const choose = (i: number) => { setPick(i); setBay(CONTRACTS[i].hands); if (i === CUSTOM && innerWidth < 768) requestAnimationFrame(() => detail.current?.scrollIntoView({ behavior: 'smooth' })); };
+  // Your own route: every change rebuilds the part, its orders and its target. An old best score no longer applies.
+  const change = (p: Partial<Custom>) => {
+    const next = { ...s.custom, ...p }; if (p.route) setRoute(p.route); if (!next.route.length) return;
+    setCustom(next); const best = { ...s.best }; if (p.route || p.demand) delete best[CUSTOM]; set({ custom: next, best });
+    if (bay && !next.route.includes(bay)) setBay(next.route[0]);
+  };
   return <div className="absolute inset-0 overflow-y-auto grid place-items-center p-3" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}><div className="bg-white rounded-2xl shadow-xl w-full max-w-[980px] p-5 sm:p-6">
-    <div className="flex items-baseline justify-between"><h1 className="text-[32px] leading-tight font-extrabold tracking-tight">Pick a contract</h1><span className="font-bold"><span className="num">{total}/{CONTRACTS.length * 3}</span> stars</span></div>
-    <div className="grid md:grid-cols-[1.05fr_1fr] gap-x-7 gap-y-5 mt-4"><div className="grid gap-2 content-start">{CONTRACT_ORDER.map(i => { const k = CONTRACTS[i], b = s.best[i]; return <button key={k.name} aria-pressed={pick === i} onClick={() => choose(i)} className="text-left rounded-xl border-2 px-3 py-2 flex items-center gap-3 cursor-pointer" style={{ borderColor: pick === i ? '#1d6fe2' : '#d5dce6', background: pick === i ? '#eff6ff' : '#fff' }}>
+    <div className="flex items-baseline justify-between"><h1 className="text-[32px] leading-tight font-extrabold tracking-tight">Pick a contract</h1><span className="font-bold"><span className="num">{total}/{CONTRACT_ORDER.length * 3}</span> stars</span></div>
+    <div className="grid md:grid-cols-[1.05fr_1fr] gap-x-7 gap-y-5 mt-4"><div className="grid gap-2 content-start"><button aria-pressed={own} onClick={() => choose(CUSTOM)} className="text-left rounded-xl border-2 border-dashed px-3 py-2 flex items-center gap-3 cursor-pointer" style={{ borderColor: own ? '#1d6fe2' : '#8fa3bb', background: own ? '#eff6ff' : '#fff' }}><PartIcon part="custom" size={36} /><span className="flex-1 min-w-0"><b className="block leading-tight">Build your own route</b><span className="block text-[14px] text-mute truncate">{route.length ? path([...route, 'qc']) : 'Choose the bays'}</span></span><span className="text-[14px] font-bold">{s.best[CUSTOM] ? <span className="text-warn text-lg">{'★'.repeat(s.best[CUSTOM].stars)}{'☆'.repeat(3 - s.best[CUSTOM].stars)}</span> : <span className="text-mute">Custom</span>}</span></button>{CONTRACT_ORDER.map(i => { const k = CONTRACTS[i], b = s.best[i]; return <button key={k.name} aria-pressed={pick === i} onClick={() => choose(i)} className="text-left rounded-xl border-2 px-3 py-2 flex items-center gap-3 cursor-pointer" style={{ borderColor: pick === i ? '#1d6fe2' : '#d5dce6', background: pick === i ? '#eff6ff' : '#fff' }}>
       <PartIcon part={k.orders[0][0]} size={36} /><span className="flex-1 min-w-0"><b className="block leading-tight">{k.name}</b><span className="block text-[14px] text-mute">{k.bays.map(x => STATIONS[x].name).join(', ')}</span></span>
       <span className="text-[14px] font-bold" aria-label={b ? `Best ${b.stars} of 3 stars` : `Difficulty ${k.stars} of 5`}>{b ? <span className="text-warn text-lg">{'★'.repeat(b.stars)}{'☆'.repeat(3 - b.stars)}</span> : <span className="text-mute">{['', 'Starter', 'Easy', 'Medium', 'Hard', 'Expert'][k.stars]}</span>}</span></button>; })}</div>
-    <div><h2 className="text-[22px] font-extrabold leading-tight">{c.name}</h2><p className="mt-1">{c.blurb} Target profit <b className="num">{usd(c.target * (s.T > 200 ? 2 : 1))}</b>.</p>
-      <ul className="mt-3 grid gap-2">{[...new Set(c.orders.map(o => o[0]))].map(p => <li key={p} className="flex items-center gap-2"><PartIcon part={p} size={32} /><span><b className="block text-[15px] leading-tight">{PARTS[p].name}</b><span className="text-[14px] text-mute">{PARTS[p].route.map(x => STATIONS[x].name).join(' → ')}</span></span></li>)}</ul>
-      <div className="mt-4"><div className="text-[14px] font-bold mb-1">Bay you run by hand</div><div className="flex flex-wrap gap-1.5">{[...c.bays.filter(b => b !== 'qc'), null].map(b => <button key={b ?? 'none'} aria-pressed={bay === b} onClick={() => setBay(b)} className="min-h-[44px] px-3.5 rounded-xl border-2 font-bold text-[14px] cursor-pointer" style={{ borderColor: bay === b ? '#1d6fe2' : '#d5dce6', background: bay === b ? '#eff6ff' : '#fff' }}>{b ? STATIONS[b].name : 'None'}</button>)}</div><p className="text-[14px] text-mute mt-1">The other bays run themselves. You can switch any of them during the shift.</p></div>
+    <div ref={detail}>{own ? <Builder custom={s.custom} route={route} change={change} target={c.target * (s.T > 200 ? 2 : 1)} /> : <><h2 className="text-[22px] font-extrabold leading-tight">{c.name}</h2><p className="mt-1">{c.blurb} Target profit <b className="num">{usd(c.target * (s.T > 200 ? 2 : 1))}</b>.</p>
+      <ul className="mt-3 grid gap-2">{[...new Set(c.orders.map(o => o[0]))].map(p => <li key={p} className="flex items-center gap-2"><PartIcon part={p} size={32} /><span><b className="block text-[15px] leading-tight">{PARTS[p].name}</b><span className="text-[14px] text-mute">{PARTS[p].kit ? <>{flowsOf(p).map(f => <span key={f.key} className="block">{PARTS[f.from].name}: {path(f.route.slice(0, -2))}</span>)}<span className="block">Then {path(PARTS[p].route)}</span></> : path(PARTS[p].route)}</span></span></li>)}</ul></>}
+      {!empty && <div className="mt-4"><div className="text-[14px] font-bold mb-1">Bay you run by hand</div><div className="flex flex-wrap gap-1.5">{[...c.bays.filter(b => b !== 'qc'), null].map(b => <button key={b ?? 'none'} aria-pressed={bay === b} onClick={() => setBay(b)} className="min-h-[44px] px-3.5 rounded-xl border-2 font-bold text-[14px] cursor-pointer" style={{ borderColor: bay === b ? '#1d6fe2' : '#d5dce6', background: bay === b ? '#eff6ff' : '#fff' }}>{b ? STATIONS[b].name : 'None'}</button>)}</div><p className="text-[14px] text-mute mt-1">The other bays run themselves. You can switch any of them during the shift.</p></div>}
       <div className="flex flex-wrap gap-x-5 gap-y-3 mt-4"><div><div className="text-[14px] font-bold mb-1">Shift length</div><div className="seg">{([[180, '3 min'], [360, '6 min']] as const).map(([t, n]) => <button key={t} aria-pressed={s.T === t} onClick={() => set({ T: t })}>{n}</button>)}</div></div>
         <div><div className="text-[14px] font-bold mb-1">Clock inside a station</div><div className="seg">{([['pause', 'Paused'], ['half', 'Half'], ['live', 'Live']] as const).map(([t, n]) => <button key={t} aria-pressed={s.clock === t} onClick={() => set({ clock: t })}>{n}</button>)}</div></div></div>
-      <button className="btn go !min-h-[54px] w-full mt-5 text-[17px] sticky bottom-3 shadow-lg md:static md:shadow-none" onClick={() => onStart(pick, bay)}>Start shift</button></div></div></div></div>;
+      <button className="btn go !min-h-[54px] w-full mt-5 text-[17px] sticky bottom-3 shadow-lg" disabled={empty} onClick={() => onStart(pick, bay)}>{empty ? 'Add a bay to start' : 'Start shift'}</button></div></div></div></div>;
+}
+
+function Builder({ custom, route, change, target }: { custom: Custom; route: StationId[]; change: (p: Partial<Custom>) => void; target: number }) {
+  const spec = PARTS.custom, qty = CONTRACTS[CUSTOM].orders.reduce((n, o) => n + o[1], 0), chip = 'min-h-[44px] rounded-xl px-3 font-bold text-[14px] inline-flex items-center gap-1.5';
+  return <div><h2 className="text-[22px] font-extrabold leading-tight">Build your own route</h2><p className="mt-1">Tap bays in the order the part visits them.</p>
+    <label className="block mt-3"><span className="text-[14px] font-bold">Part name</span><input value={custom.name} maxLength={22} onChange={e => change({ name: e.target.value })} className="block w-full mt-1 min-h-[44px] rounded-xl border-2 border-line px-3 font-semibold" /></label>
+    <div className="mt-3 rounded-xl bg-wash p-3"><ol className="flex flex-wrap items-center gap-1.5" aria-label="Your route"><li className={`${chip} text-mute !px-1`}>Raw stock</li>
+      {route.map((b, i) => <li key={b} className="inline-flex items-center gap-1.5"><span aria-hidden="true">→</span><button className={`${chip} bg-cobalt text-white cursor-pointer`} aria-label={`Step ${i + 1}, ${STATIONS[b].name}. Remove`} onClick={() => change({ route: route.filter(x => x !== b) })}><span className="num">{i + 1}</span>{STATIONS[b].name}<span aria-hidden="true">✕</span></button></li>)}
+      <li className="inline-flex items-center gap-1.5"><span aria-hidden="true">→</span><span className={`${chip} bg-white`}>QC</span></li></ol></div>
+    <div className="text-[14px] font-bold mt-3 mb-1">Add a bay</div><div className="flex flex-wrap gap-1.5">{CUSTOM_BAYS.map(b => <button key={b} className="btn" disabled={route.includes(b)} onClick={() => change({ route: addBay(route, b) })}>+ {STATIONS[b].name}</button>)}</div>
+    <p className="text-[14px] text-mute mt-1">Casting and forging shape raw stock, so either one always goes first. Each bay is used once, and QC is always last.</p>
+    {route.length > 0 && <><div className="mt-3"><div className="text-[14px] font-bold mb-1">Customer demand</div><div className="seg">{([['low', 'Relaxed'], ['normal', 'Normal'], ['high', 'Tight']] as const).map(([d, n]) => <button key={d} aria-pressed={custom.demand === d} onClick={() => change({ demand: d })}>{n}</button>)}</div></div>
+      <p className="mt-2 text-[14px]"><b className="num">{qty}</b> parts per 3 min at <b className="num">{usd(spec.price)}</b> each. Target profit <b className="num">{usd(target)}</b>.</p></>}</div>;
 }
 
 function Debrief({ save: s, onRound, onDone }: { save: Save; onRound: (t: Tools, cap: number, round: number) => void; onDone: () => void }) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFECTS, PARTS, POS_TOL, STATIONS, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
+import { DEFECTS, PARTS, routeOf, POS_TOL, STATIONS, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
 import { PartIcon, PartShape, PART_COLOUR } from './Campus.tsx';
 import { beep } from './sound.ts';
 
@@ -74,14 +74,14 @@ function Lathe({ sim, unit, done }: Play) {
   </>;
 }
 
-/* ---------- Forging: strike between 1,100 and 1,250 °C ---------- */
+/* ---------- Forging: strike between 1,100 and 1,230 °C ---------- */
 function Forge({ unit, sim, done }: Play) {
-  const s = useRef({ t: 680, hit: false }).current, rate = (unit.stockBad ? 230 : 165);
+  const s = useRef({ t: 680, hit: false }).current, rate = (unit.stockBad ? 200 : 145);
   const strike = () => {
     if (s.hit || (sim.tools.poka && s.t < 1100)) return; s.hit = true; beep('hit'); const t = Math.round(s.t), T = `${t.toLocaleString()} °C`;
-    if (t > 1250) done({ defect: 'burnt' }, `■ Burnt at ${T}. Overheated grain can't be recovered.`, 'bad');
+    if (t > 1230) done({ defect: 'burnt' }, `■ Overheated at ${T}. The grain has coarsened, so this billet is scrap.`, 'bad');
     else if (t < 850) done({ defect: 'crack' }, `Struck at ${T}, far below the window. Cracks may be hiding inside.`, 'info');
-    else if (t < 1100) done({ flash: true }, `▲ Struck cold at ${T}. Extra flash adds 4 s at the lathe.`, 'warn');
+    else if (t < 1100) done({ flash: true }, `▲ Struck cold at ${T}. The dies didn't close fully, so the lathe has 4 s more to cut.`, 'warn');
     else done({ flash: false }, `● Clean strike at ${T}.`, 'ok');
   };
   const hold = useHold(strike); useLoop(dt => { if (!s.hit) { s.t += rate * dt; if (s.t > 1400) strike(); } });
@@ -90,8 +90,8 @@ function Forge({ unit, sim, done }: Play) {
     <Stage label="Forging press with a glowing billet"><rect x="150" y="176" width="340" height="26" rx="5" fill="#64748b" /><rect x="176" y="20" width="34" height="158" fill="#c6d0dc" /><rect x="430" y="20" width="34" height="158" fill="#c6d0dc" /><rect x="160" y="10" width="320" height="34" rx="6" fill="#ea8a4e" />
       <g style={{ transition: 'transform .12s ease-in', transform: s.hit ? 'translateY(38px)' : 'none' }}><rect x="298" y="40" width="44" height="40" fill="#94a3b8" /><rect x="256" y="74" width="128" height="30" rx="4" fill="#475569" /></g>
       <rect x="236" y="156" width="168" height="22" rx="4" fill="#475569" /><ellipse cx="320" cy="146" rx={90 + f * 40} ry={34 + f * 14} fill="#ea580c" opacity={0.08 + f * 0.2} />{s.hit ? <rect x="250" y="142" width="140" height="15" rx="6" fill={col} /> : <rect x="280" y="120" width="80" height="37" rx="7" fill={col} />}</Stage>
-    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k="Billet, strike at 1,100 to 1,250 °C" v={`${Math.round(s.t).toLocaleString()} °C`} good={s.t < 1100 ? null : s.t <= 1250} />{unit.stockBad && <p className="font-bold text-warn self-center">▲ Undersize billet. It heats fast.</p>}</div>
-    <div className="px-4 pt-2"><div className="relative h-7 rounded-full overflow-hidden bg-[#cbd5e1]"><i className="absolute inset-y-0 bg-[#fde68a]" style={{ left: `${pc(850)}%`, width: `${pc(1100) - pc(850)}%` }} /><i className="absolute inset-y-0 bg-[#fb923c]" style={{ left: `${pc(1100)}%`, width: `${pc(1250) - pc(1100)}%` }} /><i className="absolute inset-y-0 right-0 bg-[#fca5a5]" style={{ left: `${pc(1250)}%` }} /><b className="absolute inset-y-0 w-[5px] bg-ink" style={{ left: `${Math.min(99, pc(s.t))}%` }} /></div><div className="flex justify-between text-[13px] font-bold"><span className="text-mute">Too cold</span><span className="text-heat ml-[30%]">Strike</span><span className="text-bad">Burnt</span></div></div>
+    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k="Billet, strike at 1,100 to 1,230 °C" v={`${Math.round(s.t).toLocaleString()} °C`} good={s.t < 1100 ? null : s.t <= 1230} />{unit.stockBad && <p className="font-bold text-warn self-center">▲ Undersize billet. It heats fast.</p>}</div>
+    <div className="px-4 pt-2"><div className="relative h-7 rounded-full overflow-hidden bg-[#cbd5e1]"><i className="absolute inset-y-0 bg-[#fde68a]" style={{ left: `${pc(850)}%`, width: `${pc(1100) - pc(850)}%` }} /><i className="absolute inset-y-0 bg-[#fb923c]" style={{ left: `${pc(1100)}%`, width: `${pc(1230) - pc(1100)}%` }} /><i className="absolute inset-y-0 right-0 bg-[#fca5a5]" style={{ left: `${pc(1230)}%` }} /><b className="absolute inset-y-0 w-[5px] bg-ink" style={{ left: `${Math.min(99, pc(s.t))}%` }} /></div><div className="flex justify-between text-[13px] font-bold"><span className="text-mute">Too cold</span><span className="text-heat ml-[30%]">Strike</span><span className="text-bad">Too hot</span></div></div>
     <Row><HoldButton bind={hold.bind} colour="#c2410c">Press strike</HoldButton></Row></>;
 }
 
@@ -103,7 +103,7 @@ function Cast({ unit, sim, done }: Play) {
     if (s.flow > 0.02) { s.time += dt; s.fill = Math.min(1, s.fill + s.flow * 0.29 * dt); if (s.time > 0.8 && (s.flow < 0.4 || s.flow > 0.7 || s.t > 750)) s.rough += dt; }
     if (s.fill >= 1 || s.t < 660) {
       s.over = true; beep('hit'); const share = s.rough / Math.max(1, s.time);
-      if (s.t < 680) done({ defect: 'misrun' }, `■ The metal froze at ${Math.round(s.t)} °C before the mould was full.`, 'bad');
+      if (s.t < 680) done({ defect: 'misrun' }, `■ At ${Math.round(s.t)} °C the metal was too cool to fill the mould.`, 'bad');
       else { const bad = share > 0.28; done({ defect: bad ? 'porosity' : null }, sim.tools.jidoka ? (bad ? '◆ Porosity found at the source.' : '● Sound casting.') : `Mould full. ${Math.round(share * 100)}% of the pour was unsteady. ${bad ? 'Gas may be trapped inside.' : 'It looks sound.'}`, bad ? 'info' : 'ok'); }
     }
   });
@@ -114,7 +114,7 @@ function Cast({ unit, sim, done }: Play) {
     <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k="Melt, pour at 680 to 750 °C" v={`${Math.round(s.t)} °C`} good={s.t <= 750 && s.t >= 680} /><Read k="Mould filled" v={`${Math.round(s.fill * 100)}%`} /><Read k="Flow" v={s.flow < 0.02 ? 'Closed' : ok ? 'Laminar' : s.flow > 0.7 ? 'Splashing' : 'Too slow'} good={s.flow < 0.02 ? null : ok} />{unit.stockBad && <p className="font-bold text-warn self-center">▲ Cold melt. It cools fast.</p>}</div>
     <div className="px-4 pt-2"><Gauge v={s.flow} a={0.4} b={0.7} colour="#fb923c" /></div><Row><HoldButton bind={hold.bind} colour="#c2410c">Hold to tilt</HoldButton></Row></>;
 }
-const Gauge = ({ v, a, b, colour }: { v: number; a: number; b: number; colour: string }) => <><div className="relative h-7 rounded-full overflow-hidden bg-[#e2e8f0]"><i className="absolute inset-y-0" style={{ left: `${a * 100}%`, width: `${(b - a) * 100}%`, background: colour }} /><b className="absolute inset-y-0 w-[5px] bg-ink" style={{ left: `${Math.min(99, v * 100)}%` }} /></div><div className="flex justify-between text-[13px] font-bold text-mute"><span>Slow</span><span>Tap or hold to keep the marker in the band</span><span>Fast</span></div></>;
+const Gauge = ({ v, a, b, colour, text = ['Slow', 'Tap or hold to keep the marker in the band', 'Fast'] }: { v: number; a: number; b: number; colour: string; text?: string[] }) => <><div className="relative h-7 rounded-full overflow-hidden bg-[#e2e8f0]"><i className="absolute inset-y-0" style={{ left: `${a * 100}%`, width: `${(b - a) * 100}%`, background: colour }} /><b className="absolute inset-y-0 w-[5px] bg-ink" style={{ left: `${Math.min(99, v * 100)}%` }} /></div><div className="flex justify-between text-[13px] font-bold text-mute">{text.map(t => <span key={t}>{t}</span>)}</div></>;
 
 /* ---------- Welding: hold 14 to 19 IPM along the seam ---------- */
 function Weld({ unit, sim, done }: Play) {
@@ -158,8 +158,40 @@ function Mill({ unit, sim, done }: Play) {
     <Row>{s.zero === null ? <HoldButton bind={hold.bind} colour="#0f766e">Touch off</HoldButton> : !s.cut ? <><button className="btn !min-h-[56px] flex-1" onClick={() => { s.zero = null; }}>Probe again</button><button className="btn go !min-h-[56px] flex-1" onClick={() => { s.cut = true; }}>Start cycle</button></> : <HoldButton bind={hold.bind} colour="#0f766e">Hold to raise feed</HoldButton>}</Row></>;
 }
 
+/* ---------- Assembly: press the bearing onto the shaft, then close the housing and tighten the cover in a cross pattern ---------- */
+const BOLTS = [[372, 52], [566, 52], [566, 158], [372, 158]], KN = [14, 20];
+function Assemble({ sim, done }: Play) {
+  const s = useRef({ f: 0, peak: null as number | null, held: false, order: [] as number[], over: false, slip: false }).current, poka = sim.tools.poka;
+  const hold = useHold();
+  useLoop(dt => {
+    if (s.peak !== null || s.over) return;
+    if (hold.on.current) { s.held = true; s.f = Math.min(poka ? KN[1] - 1 : 30, s.f + (s.f < 10 ? 11 : 8) * dt); if (s.f >= 30) hold.on.current = false; }
+    else if (s.held && s.f > 3) { s.peak = s.f; beep(s.f >= KN[0] && s.f <= KN[1] ? 'ok' : 'bad'); }
+  });
+  const seated = s.peak !== null && s.peak >= KN[0] && s.peak <= KN[1], cross = s.order.length > 0 ? (s.order[0] + 2) % 4 : -1;
+  const bolt = (i: number) => {
+    if (s.peak === null || s.over || s.order.includes(i)) return;
+    if (s.order.length === 1 && i !== cross) { if (poka) return; s.slip = true; }
+    s.order.push(i); beep('hit'); if (s.order.length < 4) return;
+    s.over = true; const good = seated && !s.slip;
+    done({ defect: good ? null : 'misfit' }, good ? `● Bearing seated at ${s.peak!.toFixed(1)} kN, cover down evenly.` : !seated ? `▲ Bearing ${s.peak! < KN[0] ? 'not fully seated' : 'pressed too hard'} at ${s.peak!.toFixed(1)} kN. It will need rework.` : '▲ Cover went down crooked. Tighten opposite bolts in turn.', good ? 'ok' : 'warn');
+  };
+  const drop = Math.min(1, s.f / 17) * 62;
+  return <>
+    <Stage label="Pressing a bearing onto the shaft, and the gearbox cover seen from above"><rect width="640" height="210" fill="#eef2f7" /><rect x="40" y="184" width="240" height="26" fill="#475569" />
+      <rect x="112" y="150" width="96" height="34" fill="#94a3b8" /><path d="M146 60h28v52h16v42h-60v-42h16z" fill="#db2777" /><path d="M146 60h6v52h-6z" fill="#fff" opacity=".3" />
+      <g transform={`translate(0 ${drop * 0.72})`}><rect x="138" y="36" width="8" height="12" fill="#475569" /><rect x="174" y="36" width="8" height="12" fill="#475569" /><path d="M136 -12h10v56h-10zM174 -12h10v56h-10z" fill="#64748b" /><rect x="124" y="-36" width="72" height="26" rx="4" fill="#4338ca" />
+        {[118, 174].map(x => <g key={x}><rect x={x} y="44" width="28" height="22" rx="2" fill="#cbd5e1" stroke="#182230" strokeWidth="2" /><circle cx={x + 14} cy="55" r="7" fill="#f8fafc" stroke="#475569" strokeWidth="2" /></g>)}</g>
+      <rect x="340" y="22" width="258" height="166" rx="22" fill="#a16207" /><rect x="352" y="34" width="234" height="142" rx="16" fill={s.peak === null ? '#cbb27a' : '#dbe2ea'} /><circle cx="469" cy="105" r="30" fill="#db2777" stroke="#182230" strokeWidth="3" />
+      {BOLTS.map(([x, y], i) => { const n = s.order.indexOf(i); return <g key={i} opacity={s.peak === null ? 0.35 : 1} onClick={() => bolt(i)} style={{ cursor: s.peak === null ? undefined : "pointer" }}><circle cx={x} cy={y} r="17" fill={n >= 0 ? '#15803d' : '#475569'} stroke={poka && s.order.length === 1 && i === cross ? '#1d6fe2' : '#fff'} strokeWidth="4" /><text x={x} y={y + 6} textAnchor="middle" fontSize="17" fontWeight="800" fill="#fff">{i + 1}</text></g>; })}</Stage>
+    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Press force, ${KN[0]} to ${KN[1]} kN`} v={`${(s.peak ?? s.f).toFixed(1)} kN`} good={s.peak === null ? null : seated} /><Read k="Bolts tight" v={`${s.order.length} of 4`} /></div>
+    {s.peak === null && <div className="px-4 pt-2"><Gauge v={s.f / 30} a={KN[0] / 30} b={KN[1] / 30} colour="#a5b4fc" text={['Loose', 'Let go inside the band', 'Too hard']} /></div>}
+    <p className="px-4 pt-2 font-semibold">{s.peak === null ? 'Hold to press the bearing up to the shoulder on the shaft.' : 'The shaft is in its housing. Now tighten the cover: after the first, go to the one diagonally opposite.'}</p>
+    <Row>{s.peak === null ? <HoldButton bind={hold.bind} colour="#4338ca">Hold to press</HoldButton> : BOLTS.map((_, i) => <button key={i} className="btn flex-1 !min-h-[56px]" disabled={s.order.includes(i)} onClick={() => bolt(i)}>Bolt {i + 1}</button>)}</Row></>;
+}
+
 /* ---------- Changeover, shown while the fixture is swapped ---------- */
-const KIT: Record<StationId, [string, string]> = { lathe: ['chuck jaws', '#0891b2'], forge: ['die set', '#ea8a4e'], cast: ['mould pattern', '#b79c74'], mill: ['vice jaws', '#0f766e'], weld: ['welding jig', '#7c3aed'], qc: ['gauge', '#64748b'] };
+const KIT: Record<StationId, [string, string]> = { lathe: ['chuck jaws', '#0891b2'], forge: ['die set', '#ea8a4e'], cast: ['mould pattern', '#b79c74'], mill: ['vice jaws', '#0f766e'], weld: ['welding jig', '#7c3aed'], qc: ['gauge', '#64748b'], asm: ['press fixture', '#4338ca'] };
 function Changeover({ id, p, prev, next, left, smed }: { id: StationId; p: number; prev: PartId | null; next: PartId; left: number; smed: boolean }) {
   const [kit, col] = KIT[id], out = Math.min(1, p / 0.38), inn = Math.max(0, Math.min(1, (p - 0.34) / 0.36)), tight = Math.max(0, (p - 0.7) / 0.3), ease = (t: number) => t * t * (3 - 2 * t);
   const Kit = ({ part, x, o }: { part: PartId; x: number; o: number }) => <g transform={`translate(${x} 0)`} opacity={o}><rect x="-88" y="112" width="176" height="44" rx="6" fill="#475569" /><rect x="-76" y="62" width="34" height="54" rx="4" fill="#64748b" /><rect x="42" y="62" width="34" height="54" rx="4" fill="#64748b" /><g transform="translate(0 100) scale(2.7)"><PartShape part={part} /></g></g>;
@@ -173,7 +205,7 @@ function Changeover({ id, p, prev, next, left, smed }: { id: StationId; p: numbe
 }
 
 // QC has no bench: it inspects automatically.
-const PLAY: Record<Exclude<StationId, 'qc'>, (p: Play) => ReactNode> = { lathe: Lathe, forge: Forge, cast: Cast, mill: Mill, weld: Weld };
+const PLAY: Record<Exclude<StationId, 'qc'>, (p: Play) => ReactNode> = { lathe: Lathe, forge: Forge, cast: Cast, mill: Mill, weld: Weld, asm: Assemble };
 const TONE = { ok: ['#dcfce7', '#166534'], warn: ['#fef3c7', '#92400e'], bad: ['#fee2e2', '#b91c1c'], info: ['#e0f2fe', '#075985'] };
 
 export default function Bench({ sim, id, clock, onSubmit, onNext, onClose, onAuto, ff }: { ff: boolean; sim: Sim; id: StationId; clock: string; onSubmit: (r: Result) => number; onNext: () => void; onClose: () => void; onAuto: () => void }) {
@@ -181,7 +213,7 @@ export default function Bench({ sim, id, clock, onSubmit, onNext, onClose, onAut
   const held = useRef<{ id: number; unit: Unit } | null>(null), Game = PLAY[id as keyof typeof PLAY];
   // Keep showing the finished part until the player moves on.
   if (!res) held.current = m.phase === 'ready' && live && m.downLeft <= 0 ? { id: live.id * 2 + (live.reworked ? 1 : 0), unit: live } : null;
-  const h = held.current, upstream = sim.units.some(u => PARTS[u.part].route.indexOf(id) > u.step);
+  const h = held.current, upstream = sim.units.some(u => routeOf(u).indexOf(id) > u.step);
   useEffect(() => { ref.current?.focus(); onNext(); const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   const next = onItsWay(sim, id) && !sim.over;
   return <div className="absolute inset-0 z-20 grid place-items-center p-3 overflow-y-auto" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}>
@@ -190,9 +222,9 @@ export default function Bench({ sim, id, clock, onSubmit, onNext, onClose, onAut
         <span className="text-[14px] font-bold text-mute">{clock === 'pause' ? 'Clock paused' : clock === 'half' ? 'Clock at half speed' : 'Clock live'}, <span className="num">{m.q.length}</span> queued</span></div>
       {h ? <Game key={h.id} sim={sim} unit={h.unit} done={(r, note, tone) => { beep(tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : 'hit'); setRes({ note, tone, sec: onSubmit(r) }); }} />
         : m.phase === 'setup' && live && m.downLeft <= 0 ? <Changeover id={id} p={1 - m.rem / m.total} prev={m.prev} next={live.part} left={m.rem} smed={sim.tools.smed} />
-        : <div className="px-6 py-14 text-center bg-[#f4f6f9]"><p className="text-lg font-bold">{sim.over ? 'The shift has ended.' : m.downLeft > 0 ? `Broken down. ${Math.ceil(m.downLeft)} s to repair.` : m.phase === 'run' ? `Machine running, ${Math.ceil(m.rem)} s left.` : m.phase === 'dress' ? 'Fitting a new tool.' : m.phase === 'blocked' ? 'The finished pallet is blocked: the next bay is full.' : next ? 'A part is on its way.' : upstream ? 'Parts are waiting at an earlier hands-on bay.' : 'No parts here yet.'}</p>
+        : <div className="px-6 py-14 text-center bg-[#f4f6f9]"><p className="text-lg font-bold">{sim.over ? 'The shift has ended.' : m.downLeft > 0 ? `Broken down. ${Math.ceil(m.downLeft)} s to repair.` : m.phase === 'run' ? `Machine running, ${Math.ceil(m.rem)} s left.` : m.phase === 'dress' ? 'Fitting a new tool.' : m.phase === 'blocked' ? 'The finished pallet is blocked: the next bay is full.' : next ? (id === 'asm' ? 'A housing and a shaft are on their way.' : 'A part is on its way.') : upstream ? 'Parts are waiting at an earlier hands-on bay.' : id === 'asm' && m.q.length ? 'Assembly needs one housing and one shaft.' : 'No parts here yet.'}</p>
           <p className="text-mute mt-1">{next ? (ff ? 'Fast-forwarding to it.' : 'The clock is running.') : upstream ? 'Go back and work that bay, or set it to Auto-Run.' : `Go back and release an order that uses ${STATIONS[id].name}.`}</p></div>}
       {res && <div role="status" className="flex flex-wrap items-center gap-3 px-4 py-3 font-bold" style={{ background: TONE[res.tone][0], color: TONE[res.tone][1] }}><span className="flex-1 basis-[240px]">{res.note}{res.sec > 0 && <span className="num font-medium"> +{Math.round(res.sec)} s on the clock.</span>}</span>{next && <button className="btn go" autoFocus onClick={() => { setRes(null); onNext(); }}>Next part</button>}<button className="btn" onClick={onClose}>Campus</button></div>}
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-[14px] text-mute"><span className="flex-1 basis-[260px]">{id === 'lathe' ? 'A CNC program' : 'Auto-Run'} is faster on repeat work, but changeovers take 4 s longer and it misses bad stock.</span><button className="btn" onClick={onAuto}>{id === 'lathe' ? 'Run on CNC' : 'Set to Auto-Run'}</button></div>
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-[14px] text-mute"><span className="flex-1 basis-[260px]">{id === 'lathe' ? 'A CNC program' : 'Auto-Run'} is faster on repeat work, but changeovers take 4 s longer{id === 'asm' ? ' and it leaves some bearings unseated' : ' and it misses bad stock'}.</span><button className="btn" onClick={onAuto}>{id === 'lathe' ? 'Run on CNC' : 'Set to Auto-Run'}</button></div>
     </div></div>;
 }
