@@ -53,14 +53,14 @@ Reported in conversation by one mid-sized shop in India, December 2026. Compared
 | What they said | In the game |
 |---|---|
 | They track machines by OEE | The debrief shows availability, performance, quality and OEE for each machine, with its biggest loss. It counts only the time a machine had work, and shows loading separately. |
-| OEE is about 70 to 73%, lost mostly to availability or quality, because planning keeps machines loaded | With no lean tools on Auto-Run, the bottleneck averages 73% on Training (87% availability, 98% performance, 86% quality) and 79% on Shop in India. Not tuned to match. |
+| OEE is about 70 to 73%, lost mostly to availability or quality, because planning keeps machines loaded | With no lean tools on Auto-Run, the bottleneck averages 73% on Training (87% availability, 98% performance, 86% quality) and 80% on Shop in India. Not tuned to match. |
 | Changeovers run from a few minutes to almost half an hour | Changeover grows with the part: half the usual time for a bushing, 2.25 times for a complex custom part. That is a spread of about 4.5 to 1. The real one is wider. |
 | A complex part can take a few hours, including CAD, tolerance and CNC programming work | "Complex" custom parts take twice a typical part's time. The real gap is far larger and would not fit a three-minute shift. Design and programming time is not modelled. |
 | Due date decides mostly, and sometimes customers who pay a premium | New queue rule: premium, then due date. Rush orders pay 25% more, which is an estimate and can be changed in Settings. |
 | Weekly planning: next week is almost fixed, the week after is flexible | Firm orders show 45 s before they arrive. Rush orders still arrive unannounced. |
 | Time per part depends on complexity. A skilled worker makes a small bushing within a minute. | Each part has a time factor, from 0.6 for a bushing to 1.2 for a valve body. The bushing being quick comes from the shop. The other factors are estimates. |
 | Order sizes vary. Simple orders can ship the same day, depending on capacity and backlog. | Already so: every order ships within the shift if the queues allow it. |
-| Almost 5% scrap, varying with product and cost | "Shop in India" in Settings sets every bay to 1% defects, which scraps about 5%. The Training default scraps about 12%. |
+| Almost 5% of parts scrapped, but under 1% on some | "Shop in India" in Settings sets every bay to 1% defects and gives each part its own risk, from 0.1 for a bushing to 1.7 for a valve body. Overall it scraps about 5%, and simple parts under 1%. Which parts are easy or hard is an estimate. The Training default scraps about 12%. |
 
 ## Simplifications to know about
 

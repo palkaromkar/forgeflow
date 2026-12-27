@@ -151,9 +151,10 @@ test('the global estimate gives OEE near 60% and process scrap in the published 
   configure({}); const o = oee / k, a = sc[0] / all[0], b = sc[1] / all[1]; assert.ok(o > 0.57 && o < 0.65 && a > 0.015 && a < 0.035 && b > 0.05 && b < 0.08, `${o} ${a} ${b}`);
 });
 test('exactly one shop level is on after picking it', () => { for (const p of PRESETS) assert.deepEqual(PRESETS.filter(x => x.on(p.apply({ 'lathe.fail': 9, late: 50 }))).map(x => x.name), [p.name]); });
-test('the real shop setting scraps about 5%', () => {
+test('the real shop setting scraps about 5%, and under 1% on simple parts', () => {
   configure(REAL_SHOP); let scrap = 0, done = 0; for (let contract = 0; contract < 8; contract++) for (let seed = 1; seed < 40; seed++) { const s = run({ contract, seed }); scrap += s.m.scrapped; done += s.m.scrapped + s.m.shipped; }
-  configure({}); const share = scrap / done; assert.ok(share > 0.04 && share < 0.06, `${share}`);
+  let simple = 0, made = 0; for (const contract of [0, 5]) for (let seed = 1; seed < 40; seed++) { const s = run({ contract, seed }); for (const p of ['bushing', 'plate'] as const) { simple += s.m.scrapBy[p] ?? 0; made += (s.m.scrapBy[p] ?? 0) + s.orders.reduce((n, o) => n + (o.part === p ? o.good : 0), 0); } }
+  configure({}); const share = scrap / done; assert.ok(share > 0.04 && share < 0.06, `${share}`); assert.ok(made > 500 && simple / made < 0.01, `${simple} of ${made}`);
 });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }

@@ -20,7 +20,7 @@ export const STATIONS: Record<StationId, { name: string; rate: number; auto: num
 export const IDS = Object.keys(STATIONS) as StationId[];
 
 export const PARTS = {} as Record<PartId, PartSpec>;
-export interface PartSpec { name: string; route: StationId[]; price: number; material: number; grade?: string; tol?: number; ra?: number; kit?: PartId[]; time?: number }
+export interface PartSpec { name: string; route: StationId[]; price: number; material: number; grade?: string; tol?: number; ra?: number; kit?: PartId[]; time?: number; risk?: number }
 Object.assign(PARTS, {
   bushing: { name: 'Spacer Bushing', route: ['lathe', 'qc'], price: 85, material: 14, grade: 'IT11', tol: 0.08, ra: 3.2 },
   shaft: { name: 'Gear Shaft', route: ['forge', 'lathe', 'qc'], price: 140, material: 26, grade: 'IT8', tol: 0.02, ra: 0.8 },
@@ -136,7 +136,7 @@ export interface Sim {
   vsm: Record<string, Stream>; qc: Record<Verdict, number>;
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
-  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[] };
+  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>> };
   events: Ev[]; seq: number;
 }
 
@@ -162,7 +162,7 @@ export function createSim(o: { contract: number; T?: number; seed?: number; tool
   return {
     contract: o.contract, seed: o.seed ?? 7, T, t: 0, over: false, round: o.round ?? 1, tools: { ...NO_TOOLS, ...o.tools }, cap: o.cap ?? TIMES.cap,
     orders, units: [], st, vsm: {}, qc: { pass: 0, rework: 0, scrap: 0 }, nextUnit: 1, relSeq: 0, lastFeed: -99,
-    m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, wasted: 0, wastedRuns: 0, joined: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {}, meas: [] },
+    m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, wasted: 0, wastedRuns: 0, joined: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {}, meas: [], scrapBy: {} },
     events: [], seq: 0,
   };
 }
@@ -203,7 +203,7 @@ function feed(s: Sim) {
     const to = first(o);
     if (!canEnter(s, to, 1, o.part)) return false;
     const idx = o.made++; o.toRelease--;
-    const u: Unit = { id: s.nextUnit++, order: o.id, idx, part: o.part, kit: !!o.parent, step: 0, loc: 'move', from: 'raw', to, rem: 0, tot: 1, born: s.t, defect: null, found: false, reworked: false, stockBad: roll(s.seed, o.id, idx, 99) < TIMES.stock, flash: false, dia: 0, ra: 0, pos: 0, va: 0, hist: [], w: [], k: [] };
+    const u: Unit = { id: s.nextUnit++, order: o.id, idx, part: o.part, kit: !!o.parent, step: 0, loc: 'move', from: 'raw', to, rem: 0, tot: 1, born: s.t, defect: null, found: false, reworked: false, stockBad: roll(s.seed, o.id, idx, 99) < TIMES.stock * riskOf(o.part), flash: false, dia: 0, ra: 0, pos: 0, va: 0, hist: [], w: [], k: [] };
     send(s, u, 'raw', to); s.units.push(u); s.lastFeed = s.t;
     s.m.material += PARTS[o.part].material; s.m.released++;
     return true;
@@ -229,7 +229,7 @@ function scrap(s: Sim, u: Unit, at: StationId) {
   const from = d ? u.hist.map(h => h.st).lastIndexOf(d.at) : -1;
   const after = from < 0 ? [] : u.hist.slice(from + 1).filter(h => h.st !== 'qc');
   s.m.wasted += after.reduce((n, h) => n + h.cost, 0); s.m.wastedRuns += after.length;
-  s.m.scrapped++;
+  s.m.scrapped++; s.m.scrapBy[u.part] = (s.m.scrapBy[u.part] ?? 0) + 1;
   s.orders.find(o => o.id === u.order)!.toRelease++; // the customer still needs a good one
   if (u.comps) for (const k of s.orders) if (k.parent === u.order) { k.toRelease++; k.good--; } // and so do its kit parts
   s.units.splice(s.units.indexOf(u), 1);
@@ -250,7 +250,7 @@ export interface Measure { part: PartId; kind: 'dia' | 'pos'; v: number }
 function autoResult(s: Sim, id: StationId, u: Unit): Partial<Unit> {
   const m = s.st[id], n = IDS.indexOf(id) + (u.reworked ? 10 : 0);
   const first = routeOf(u)[0] === id && !u.comps;
-  const p = STATIONS[id].fail * (s.tools.poka ? TIMES.poka : 1) + (id === 'lathe' && m.wear > 60 ? 0.35 : 0) + (first && u.stockBad && !u.reworked ? 1 : 0);
+  const p = STATIONS[id].fail * riskOf(u.part) * (s.tools.poka ? TIMES.poka : 1) + (id === 'lathe' && m.wear > 60 ? 0.35 : 0) + (first && u.stockBad && !u.reworked ? 1 : 0);
   const bad = roll(s.seed, u.order, u.idx, n) < p, kind = roll(s.seed, u.order, u.idx, n + 40);
   const part = PARTS[u.part];
   if (id === 'lathe') {
@@ -357,6 +357,8 @@ export function startRun(s: Sim, id: StationId, result?: Partial<Unit>) {
 /** Castings are A356 aluminium. Everything else is steel. */
 /** Simple parts take a bay less time, complex ones more. */
 export const timeOf = (p: PartId) => PARTS[p].time ?? 1;
+/** How often a part goes wrong against a typical one. */
+export const riskOf = (p: PartId) => PARTS[p].risk ?? 1;
 export const cycleFor = (id: StationId, mode: Mode, p: PartId) => STATIONS[id][mode] * (id === 'qc' ? 1 : timeOf(p));
 export const isAluminium = (p: PartId) => PARTS[p].route[0] === 'cast';
 
@@ -556,7 +558,7 @@ prop('late', 'Late penalty, share of price', '%', 0, 100, 5, LEDGER, 'late', 100
 prop('premium', 'Extra price for rush orders', '%', 0, 200, 5, LEDGER, 'premium', 100);
 prop('holding', 'Holding cost per waiting part', '$/min', 0, 50, 0.5, LEDGER, 'holding');
 prop('fluid', 'Coolant and gas', '$/s', 0, 5, 0.05, LEDGER, 'fluid');
-for (const id of (Object.keys(PARTS) as PartId[]).filter(p => p !== 'custom')) { const x = PARTS[id]; prop(`${id}.price`, `${x.name} price`, '$', 1, 5000, 5, x, 'price'); prop(`${id}.time`, `${x.name} time factor`, '×', 0.2, 5, 0.1, x as { time: number }, 'time'); if (!x.kit) prop(`${id}.material`, `${x.name} material`, '$', 0, 2000, 1, x, 'material'); }
+for (const id of (Object.keys(PARTS) as PartId[]).filter(p => p !== 'custom')) { const x = PARTS[id]; prop(`${id}.price`, `${x.name} price`, '$', 1, 5000, 5, x, 'price'); prop(`${id}.time`, `${x.name} time factor`, '×', 0.2, 5, 0.1, x as { time: number }, 'time'); x.risk = 1; prop(`${id}.risk`, x.name, '×', 0, 5, 0.1, x as { risk: number }, 'risk'); if (!x.kit) prop(`${id}.material`, `${x.name} material`, '$', 0, 2000, 1, x, 'material'); }
 /** Window limits: key, name, unit, lowest and highest allowed, step, and the narrowest window a person can hit. */
 const LIMITS: [keyof typeof WIN, string, string, number, number, number, number][] = [['forge', 'Forging strike', '°C', 900, 1350, 10, 60], ['cast', 'Casting pour', '°C', 630, 850, 5, 60], ['weld', 'Steel welding speed', 'IPM', 5, 28, 1, 3], ['weldAl', 'Aluminium welding speed', 'IPM', 12, 40, 1, 4], ['mill', 'Milling chip load', 'mm', 0.03, 0.19, 0.01, 0.03], ['asm', 'Bearing press', 'kN', 5, 28, 1, 3]];
 for (const [id, label, unit, min, max, st, gap] of LIMITS) {
@@ -564,8 +566,10 @@ for (const [id, label, unit, min, max, st, gap] of LIMITS) {
   prop(`${id}.hi`, `${label}, highest`, unit, +(min + gap).toFixed(2), max, st, WIN[id] as unknown as Record<string, number>, '1');
 }
 export type Config = Record<string, number>;
+// Simple parts at that shop scrap under 1%, so harder ones carry the average. The split is an estimate.
+const RISK: Config = { 'bushing.risk': 0.1, 'plate.risk': 0.1, 'bracket.risk': 1, 'shaft.risk': 1.2, 'flange.risk': 1.3, 'housing.risk': 1.3, 'valve.risk': 1.7 };
 /** About 5% scrap, as reported by one mid-sized job shop in India. */
-export const REAL_SHOP: Config = { 'cast.fail': 1, 'forge.fail': 1, 'lathe.fail': 1, 'mill.fail': 1, 'weld.fail': 1, 'asm.fail': 1 };
+export const REAL_SHOP: Config = { 'cast.fail': 1, 'forge.fail': 1, 'lathe.fail': 1, 'mill.fail': 1, 'weld.fail': 1, 'asm.fail': 1, ...RISK };
 /** Fitted to published figures: scrap of 2 to 3% in machining and 7% in casting, long changeovers, and OEE near 60%. */
 export const GLOBAL: Config = { 'cast.fail': 10, 'forge.fail': 4, 'lathe.fail': 2, 'mill.fail': 2, 'weld.fail': 2, 'asm.fail': 2, stock: 3, 'setup.auto': 24, 'setup.hands': 12, premium: 30 };
 const preset = (name: string, note: string, set: Config) => ({
@@ -576,7 +580,7 @@ const preset = (name: string, note: string, set: Config) => ({
 export const PRESETS = [
   preset('Training', 'Defects are common, so one short shift has something to learn from. Stars count here.', {}),
   preset('Global estimate', 'Our best fit to published figures, mostly from the US and Europe: OEE near 60%, 2 to 3% scrap in machining, 6 to 7% with casting, and long changeovers.', GLOBAL),
-  preset('Shop in India', 'One mid-sized job shop: about 5% scrap and quick changeovers. Better run than the global estimate.', REAL_SHOP),
+  preset('Shop in India', 'One mid-sized job shop: about 5% of parts scrapped overall, under 1% on simple ones, and quick changeovers. Better run than the global estimate.', REAL_SHOP),
 ];
 let base: number[] | null = null, targets: (number | undefined)[] = [], changed = false;
 /** Values that differ from the defaults. The starting Kanban cap is the player's choice, so it doesn't count. */
