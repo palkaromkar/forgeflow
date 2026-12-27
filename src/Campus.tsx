@@ -140,7 +140,7 @@ export default function Campus({ sim, bays, selected, onSelect, onOpen, quiet, n
     return <g key={u.id} transform={`translate(${a.toFixed(1)} ${b.toFixed(1)})`}><path d="M-17 4l17 -8 17 8 -17 8z" fill="#b98a56" /><path d="M-17 4l17 8v4l-17 -8zM0 12l17 -8v4l-17 8z" fill="#8c6238" /><g transform="translate(0 -5)"><PartShape part={u.part} /></g>{u.reworked && <path d="M12 -27l9 15h-18z" fill="#b45309" stroke="#fff" strokeWidth="1.5" />}</g>;
   });
   const recent = quiet ? [] : sim.events.filter(e => e.st && sim.t - e.t < 3 && ['scrap', 'rework', 'jidoka', 'jam', 'fixed'].includes(e.kind));
-  return <div ref={box} className="absolute inset-0 overflow-hidden" style={{ background: '#a7d489' }}>
+  return <div ref={box} className="absolute inset-0 overflow-clip" style={{ background: '#a7d489' }}>
     <svg width="100%" height="100%" className={quiet ? '' : 'cursor-grab touch-none'} {...(quiet ? {} : moves)} aria-label="Factory campus" role="img">
       <g transform={`translate(${tx} ${ty}) scale(${k})`}>
         <Ground />{TREES.filter(t => t[1] < 0 || t[0] < 0).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}

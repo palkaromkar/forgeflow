@@ -8,7 +8,7 @@ test('same seed and choices give the same shift', () => assert.deepEqual(run({ c
 test('every released part is shipped, scrapped, returned or still on the floor', () => {
   for (let contract = 0; contract < CONTRACTS.length; contract++) for (let seed = 1; seed < 30; seed++) for (const tools of [{}, { kanban: true }, all]) {
     const s = run({ contract, seed, tools });
-    assert.equal(s.m.released, s.m.shipped + s.m.scrapped + s.m.escaped + s.units.length);
+    assert.equal(s.m.released, s.m.shipped + s.m.scrapped + s.units.length);
     for (const o of s.orders) assert.equal(o.qty, o.good + o.toRelease + s.units.filter(u => u.order === o.id).length);
   }
 });
@@ -68,5 +68,12 @@ test('tool ranking matches a real rerun and names the longest bar the bottleneck
     const s = run({ contract, seed: 7 + contract }), rank = rankTools(s), r = report(s);
     assert.ok(rank.every((x, i) => i === 0 || rank[i - 1].gain >= x.gain));
     assert.equal(r.stations.find(x => x.id === r.bottleneck)!.per, Math.max(...r.stations.map(x => x.per)));
+  }
+});
+test('value stream times add up to the lead time of the parts that shipped', () => {
+  for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) {
+    const s = run({ contract, seed: 4, tools }), sum = (a: number[]) => a.reduce((x, y) => x + y, 0), vs = Object.values(s.vsm);
+    assert.equal(sum(vs.map(v => v!.n)), s.m.shipped);
+    for (const v of vs) if (v!.n) assert.ok(Math.abs(sum(v!.wait) + sum(v!.work) - v!.lead) / v!.n < 0.3, `${sum(v!.wait) + sum(v!.work)} vs ${v!.lead}`);
   }
 });

@@ -98,17 +98,20 @@ export const NO_TOOLS: Tools = { flow: false, kanban: false, jidoka: false, smed
 export interface Order { id: number; part: PartId; qty: number; arr: number; due: number; rush: boolean; rel: number | null; toRelease: number; made: number; good: number; late: number }
 export interface Unit {
   id: number; order: number; idx: number; part: PartId; step: number; loc: 'move' | 'queue' | 'at' | 'out'; from: string; to: string; rem: number; tot: number; born: number;
-  defect: Defect | null; found: boolean; reworked: boolean; stockBad: boolean; flash: boolean; dia: number; ra: number; pos: number; va: number; hist: { st: StationId; cost: number }[]; escaped: boolean;
+  defect: Defect | null; found: boolean; reworked: boolean; stockBad: boolean; flash: boolean; dia: number; ra: number; pos: number; va: number; hist: { st: StationId; cost: number }[]; w: number[]; k: number[];
 }
 export interface Station {
   mode: Mode; q: number[]; out: number[]; prev: PartId | null; outT: number; runs: number; cur: number | null; phase: Phase; rem: number; total: number; last: PartId | null; wear: number; downLeft: number; wantDress: boolean;
   va: number; setup: number; rework: number; down: number; blocked: number; starved: number; wait: number; entered: number; bad: number; qT: number; maxQ: number; ideal: number;
 }
 export interface Ev { t: number; kind: string; st?: StationId; text: string; unit?: number }
+/** Totals over shipped parts of one kind; inv is part-seconds waiting in front of each step. */
+export interface Stream { n: number; lead: number; va: number; wait: number[]; work: number[]; inv: number[] }
 export interface Sim {
+  vsm: Partial<Record<PartId, Stream>>; qc: Record<Verdict, number>;
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
-  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; escaped: number; wasted: number; wastedRuns: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>> };
+  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>> };
   events: Ev[]; seq: number;
 }
 
@@ -128,11 +131,11 @@ export function createSim(o: { contract: number; T?: number; seed?: number; tool
     orders.push({ id: orders.length + 1, part, qty, arr, due: Math.min(T, arr + Math.round(d * span)), rush: o.contract > 0 && i === c.orders.length - 1, rel: null, toRelease: qty, made: 0, good: 0, late: 0 });
   });
   const st = {} as Record<StationId, Station>;
-  for (const id of IDS) st[id] = { mode: o.modes?.[id] ?? 'auto', q: [], out: [], prev: null, outT: 0, runs: 0, cur: null, phase: 'idle', rem: 0, total: 1, last: null, wear: id === 'lathe' ? 10 : 0, downLeft: 0, wantDress: false, va: 0, setup: 0, rework: 0, down: 0, blocked: 0, starved: 0, wait: 0, entered: 0, bad: 0, qT: 0, maxQ: 0, ideal: 0 };
+  for (const id of IDS) st[id] = { mode: id === 'qc' ? 'auto' : o.modes?.[id] ?? 'auto', q: [], out: [], prev: null, outT: 0, runs: 0, cur: null, phase: 'idle', rem: 0, total: 1, last: null, wear: id === 'lathe' ? 10 : 0, downLeft: 0, wantDress: false, va: 0, setup: 0, rework: 0, down: 0, blocked: 0, starved: 0, wait: 0, entered: 0, bad: 0, qT: 0, maxQ: 0, ideal: 0 };
   return {
     contract: o.contract, seed: o.seed ?? 7, T, t: 0, over: false, round: o.round ?? 1, tools: { ...NO_TOOLS, ...o.tools }, cap: o.cap ?? 2,
-    orders, units: [], st, nextUnit: 1, relSeq: 0, lastFeed: -99,
-    m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, escaped: 0, wasted: 0, wastedRuns: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {} },
+    orders, units: [], st, vsm: {}, qc: { pass: 0, rework: 0, scrap: 0 }, nextUnit: 1, relSeq: 0, lastFeed: -99,
+    m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, wasted: 0, wastedRuns: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {} },
     events: [], seq: 0,
   };
 }
@@ -167,7 +170,7 @@ function feed(s: Sim) {
     const first = PARTS[o.part].route[0];
     if (!canEnter(s, first)) return false;
     const idx = o.made++; o.toRelease--;
-    const u: Unit = { id: s.nextUnit++, order: o.id, idx, part: o.part, step: 0, loc: 'move', from: 'raw', to: first, rem: 0, tot: 1, born: s.t, defect: null, found: false, reworked: false, stockBad: roll(s.seed, o.id, idx, 99) < 0.07, flash: false, dia: 0, ra: 0, pos: 0, va: 0, hist: [], escaped: false };
+    const u: Unit = { id: s.nextUnit++, order: o.id, idx, part: o.part, step: 0, loc: 'move', from: 'raw', to: first, rem: 0, tot: 1, born: s.t, defect: null, found: false, reworked: false, stockBad: roll(s.seed, o.id, idx, 99) < 0.07, flash: false, dia: 0, ra: 0, pos: 0, va: 0, hist: [], w: [], k: [] };
     send(s, u, 'raw', first); s.units.push(u); s.lastFeed = s.t;
     s.m.material += PARTS[o.part].material; s.m.released++;
     return true;
@@ -233,11 +236,11 @@ export const trueVerdict = (u: Unit): Verdict => (!u.defect ? 'pass' : DEFECTS[u
 function complete(s: Sim, id: StationId) {
   const m = s.st[id], u = unitOf(s, m.cur)!;
   if (id === 'qc') {
-    const v = ((u as any).verdict as Verdict | undefined) ?? trueVerdict(u);
-    delete (u as any).verdict;
+    // Inspection is automatic and always right. It finds defects, it does not prevent them.
+    const v = trueVerdict(u); s.qc[v]++;
     if (u.defect) s.m.finds[u.defect] = (s.m.finds[u.defect] ?? 0) + 1;
     m.cur = null; m.phase = 'idle';
-    if (v === 'pass') { u.escaped = !!u.defect; if (!u.escaped) ev(s, 'pass', `${PARTS[u.part].name} passed`, id, u.id); send(s, u, 'qc', 'dock'); }
+    if (v === 'pass') { ev(s, 'pass', `${PARTS[u.part].name} passed`, id, u.id); send(s, u, 'qc', 'dock'); }
     else if (v === 'rework') rework(s, u, id);
     else scrap(s, u, id);
     return;
@@ -274,7 +277,7 @@ function dispatch(s: Sim, id: StationId): boolean {
 export function doNext(s: Sim, id: StationId, unit: number) { const q = s.st[id].q, i = q.indexOf(unit); if (i > 0) q.unshift(...q.splice(i, 1)); }
 
 /** Start the machine on the loaded part. `result` is set by a hands-on workbench. */
-export function startRun(s: Sim, id: StationId, result?: Partial<Unit> & { verdict?: Verdict }) {
+export function startRun(s: Sim, id: StationId, result?: Partial<Unit>) {
   const m = s.st[id], u = unitOf(s, m.cur)!;
   if (!u) return;
   if (u.reworked && u.defect && DEFECTS[u.defect].at === id) u.defect = null; // the repair clears it, unless it fails again
@@ -283,7 +286,7 @@ export function startRun(s: Sim, id: StationId, result?: Partial<Unit> & { verdi
     const r = result ?? autoResult(s, id, u);
     // An earlier hidden defect stays with the part, whatever happens here.
     Object.assign(u, r, { defect: u.defect ?? r.defect ?? null });
-  } else if (result?.verdict) (u as any).verdict = result.verdict;
+  }
   m.runs++; m.phase = 'run'; m.rem = m.total = cycleOf(s, id, u); m.ideal += STATIONS[id].auto;
   if (id === 'lathe' && !result) m.wear = Math.min(100, m.wear + TIMES.wear * (s.tools.tpm ? 0.4 : 1));
 }
@@ -321,13 +324,19 @@ export function step(s: Sim, dt = 0.1) {
   for (const o of s.orders) if (o.arr <= s.t && (o.arr > before || before === 0)) ev(s, o.rush ? 'rush' : 'order', `${o.rush ? 'Rush order' : 'New order'}: ${o.qty} × ${PARTS[o.part].name}`);
   if (CONTRACTS[s.contract].breakdown && !s.tools.tpm) { const at = s.T * 0.45; if (before < at && s.t >= at) { s.st.lathe.downLeft = TIMES.down; ev(s, 'jam', 'Lathe breakdown, 12 s to repair', 'lathe'); } }
   feed(s);
+  // Time each part spends waiting before, and being worked on at, every step of its route.
+  for (const u of s.units) {
+    const n = PARTS[u.part].route.length, v = (s.vsm[u.part] ??= { n: 0, lead: 0, va: 0, wait: Array(n + 1).fill(0), work: Array(n).fill(0), inv: Array(n + 1).fill(0) });
+    if (u.loc === 'at' && s.st[PARTS[u.part].route[u.step]].phase === 'run') { u.k[u.step] = (u.k[u.step] ?? 0) + dt; continue; }
+    const i = u.loc === 'out' || u.to === 'dock' ? u.step + 1 : u.step; u.w[i] = (u.w[i] ?? 0) + dt; v.inv[i] += dt;
+  }
   for (const u of [...s.units]) if (u.loc === 'move') {
     u.rem -= dt; s.m.moveT += dt; if (u.rem > 0) continue;
     if (u.to !== 'dock') { u.loc = 'queue'; const q = s.st[u.to as StationId].q; if (u.reworked && u.to !== 'qc') q.unshift(u.id); else q.push(u.id); continue; }
     s.units.splice(s.units.indexOf(u), 1);
     const o = s.orders.find(o => o.id === u.order)!;
-    if (u.escaped) { s.m.escaped++; o.toRelease++; ev(s, 'escape', `Customer sent back a ${PARTS[u.part].name}: ${DEFECTS[u.defect!].name.toLowerCase()}`); continue; }
     o.good++; s.m.shipped++; s.m.revenue += price(o); s.m.leadSum += s.t - u.born; s.m.vaSum += u.va;
+    const v = s.vsm[u.part]!; v.n++; v.lead += s.t - u.born; v.va += u.va; v.wait.forEach((_, i) => { v.wait[i] += u.w[i] ?? 0; }); v.work.forEach((_, i) => { v.work[i] += u.k[i] ?? 0; });
     const late = s.t > o.due; if (late) { o.late++; s.m.late++; s.m.penalty += price(o) * LEDGER.late; }
     ev(s, late ? 'late' : 'ship', `${PARTS[u.part].name} shipped${late ? ' late' : ''}`, undefined, u.id);
   }

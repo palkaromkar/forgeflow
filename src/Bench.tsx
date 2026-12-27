@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFECTS, PARTS, POS_TOL, STATIONS, trueVerdict, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit, type Verdict } from './engine.ts';
+import { DEFECTS, PARTS, POS_TOL, STATIONS, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
 import { PartIcon, PartShape, PART_COLOUR } from './Campus.tsx';
 import { beep } from './sound.ts';
 
-export type Result = Partial<Unit> & { verdict?: Verdict };
+export type Result = Partial<Unit>;
 type Play = { sim: Sim; unit: Unit; done: (r: Result, note: string, tone: 'ok' | 'warn' | 'bad' | 'info') => void };
 
 /** Runs `fn(dt)` every frame and re-renders. */
@@ -172,32 +172,13 @@ function Changeover({ id, p, prev, next, left, smed }: { id: StationId; p: numbe
       <p className="text-[14px] text-mute mt-2">{smed ? 'SMED at work: tools and first settings were prepared while the last job was still running.' : 'The machine makes nothing until this is done. Running the same part back to back avoids it, and SMED shortens it.'}</p></div></div>;
 }
 
-/* ---------- QC: gauge, scan, then sort ---------- */
-function Qc({ unit, done }: Play) {
-  const p = PARTS[unit.part], [scan, setScan] = useState(false), over = useRef(false), d = unit.defect, turned = p.route.includes('lathe') && unit.dia > 0, milled = p.route.includes('mill');
-  const okD = Math.abs(unit.dia - 50) <= (p.tol ?? 1), okR = unit.ra <= (p.ra ?? 99);
-  const pick = (v: Verdict) => {
-    if (over.current) return; over.current = true; const right = trueVerdict(unit), name = d ? DEFECTS[d].name.toLowerCase() : '';
-    if (v === right) done({ verdict: v }, v === 'pass' ? '● Good part, on its way to the truck.' : v === 'rework' ? `▲ Right call: ${name}. Back to ${STATIONS[DEFECTS[d!].at].name}.` : `■ Right call: ${name}${unit.reworked ? ' after one rework already' : ''}.`, v === 'pass' ? 'ok' : v === 'rework' ? 'warn' : 'bad');
-    else done({ verdict: v }, v === 'pass' ? `■ That part has ${name}. The customer will send it back.` : right === 'pass' ? '▲ That was a good part.' : `▲ It needed ${right === 'scrap' ? 'the scrap bin' : 'one rework'}: ${name}.`, 'bad');
-  };
-  return <>
-    <div className={scan && d ? 'shake' : ''}><Stage label={scan ? 'X-ray view of the part' : 'Part on the inspection table'}><rect width="640" height="210" fill={scan ? '#14304a' : '#e8f4fa'} />
-      {turned ? <g><rect x="170" y="62" width="300" height="86" rx="6" fill={scan ? '#5d8fb5' : '#aab8c8'} /><rect x="250" y="34" width="84" height="142" rx="8" fill={scan ? '#77a8cc' : '#c3cedb'} />{!scan && <rect x="170" y="84" width="300" height="10" fill="#fff" opacity={okR ? 0.7 : 0.1} />}{!okR && Array.from({ length: 15 }, (_, i) => <line key={i} x1={182 + i * 20} x2={182 + i * 20} y1="62" y2="148" stroke="#475569" strokeWidth="2" opacity=".5" />)}</g>
-        : milled ? <g><rect x="150" y="36" width="340" height="138" rx="8" fill={scan ? '#5d8fb5' : '#aab8c8'} />{[[200, 70], [440, 70], [200, 140], [440, 140]].map(([x, y]) => <g key={x + y}><circle cx={x} cy={y} r="15" fill="none" stroke="#15803d" strokeWidth="2.5" strokeDasharray="5 4" /><circle cx={x + (unit.pos > POS_TOL ? 11 : 0)} cy={y} r="12" fill="#182230" /></g>)}<rect x="262" y="66" width="116" height="78" rx="14" fill={scan ? '#77a8cc' : '#8d9db0'} />{unit.ra > 3.2 && Array.from({ length: 9 }, (_, i) => <path key={i} d={`M${270 + i * 12} 72q6 34 0 66`} stroke="#334155" strokeWidth="2" fill="none" />)}</g>
-        : <g fill={scan ? '#5d8fb5' : '#aab8c8'}><path d="M150 150h340v24h-340z" /><path d="M150 40h28v134h-28z" /><path d="M178 150l90 -90 0 90z" opacity=".75" /></g>}
-      {scan && d === 'porosity' && [[270, 70, 9], [292, 96, 13], [308, 128, 8], [278, 140, 11], [360, 100, 7], [318, 78, 6]].map(([x, y, r]) => <circle key={x} cx={x} cy={y} r={r} fill="#ffb020" />)}{scan && d === 'crack' && <path d="M236 84l34 14 -12 16 40 10 22 -12 30 20" stroke="#ff5a4d" strokeWidth="6" fill="none" />}{scan && d === 'fusion' && <path d="M178 150h92" stroke="#ff5a4d" strokeWidth="9" strokeDasharray="16 9" />}
-      {scan && <text x="620" y="196" textAnchor="end" fontSize="17" fontWeight="700" fill="#cfe8fb">{d && !['oversize', 'undersize', 'rough', 'offset', 'chatter'].includes(d) ? DEFECTS[d].name : 'No internal flaws'}</text>}</Stage></div>
-    <div className="px-4 pt-3 flex flex-wrap gap-x-7">{turned && <><Read k={`Diameter, 50.000 ±${p.tol!.toFixed(3)}`} v={`${unit.dia.toFixed(3)} mm`} good={okD} /><Read k={`Finish, max ${p.ra} µm`} v={`Ra ${unit.ra.toFixed(1)}`} good={okR} /></>}{milled && <><Read k={`Hole position, max ${POS_TOL.toFixed(2)} mm`} v={`${unit.pos.toFixed(3)} mm`} good={unit.pos <= POS_TOL} /><Read k="Finish, max 3.2 µm" v={`Ra ${unit.ra.toFixed(1)}`} good={unit.ra <= 3.2} /></>}<Read k="Reworked before" v={unit.reworked ? 'Yes, last chance' : 'No'} good={unit.reworked ? false : null} /></div>
-    <Row><button className="btn !min-h-[56px]" onClick={() => { setScan(!scan); beep(d && !scan ? 'bad' : 'ok'); }}>{scan ? 'Surface view' : 'X-ray scan'}</button>{([['pass', '● Pass', '#15803d'], ['rework', '▲ Rework', '#b45309'], ['scrap', '■ Scrap', '#dc2626']] as const).map(([v, t, c]) => <button key={v} className="btn flex-1 !min-h-[56px] min-w-[96px]" style={{ background: c, borderColor: c, color: '#fff' }} onClick={() => pick(v)}>{t}</button>)}</Row></>;
-}
-
-const PLAY: Record<StationId, (p: Play) => ReactNode> = { lathe: Lathe, forge: Forge, cast: Cast, mill: Mill, weld: Weld, qc: Qc };
+// QC has no bench: it inspects automatically.
+const PLAY: Record<Exclude<StationId, 'qc'>, (p: Play) => ReactNode> = { lathe: Lathe, forge: Forge, cast: Cast, mill: Mill, weld: Weld };
 const TONE = { ok: ['#dcfce7', '#166534'], warn: ['#fef3c7', '#92400e'], bad: ['#fee2e2', '#b91c1c'], info: ['#e0f2fe', '#075985'] };
 
 export default function Bench({ sim, id, clock, onSubmit, onNext, onClose, onAuto, ff }: { ff: boolean; sim: Sim; id: StationId; clock: string; onSubmit: (r: Result) => number; onNext: () => void; onClose: () => void; onAuto: () => void }) {
   const m = sim.st[id], live = sim.units.find(u => u.id === m.cur), [res, setRes] = useState<{ note: string; tone: keyof typeof TONE; sec: number } | null>(null), ref = useRef<HTMLDivElement>(null);
-  const held = useRef<{ id: number; unit: Unit } | null>(null), Game = PLAY[id];
+  const held = useRef<{ id: number; unit: Unit } | null>(null), Game = PLAY[id as keyof typeof PLAY];
   // Keep showing the finished part until the player moves on.
   if (!res) held.current = m.phase === 'ready' && live && m.downLeft <= 0 ? { id: live.id * 2 + (live.reworked ? 1 : 0), unit: live } : null;
   const h = held.current, upstream = sim.units.some(u => PARTS[u.part].route.indexOf(id) > u.step);

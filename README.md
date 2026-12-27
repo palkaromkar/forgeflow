@@ -8,7 +8,8 @@ Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spe
 | --- | --- |
 | `src/engine.ts` | The simulation: parts, routes, contracts, costs, defects, lean tools, report. No UI, JSON state, so it can move to a server for team rooms. |
 | `src/Campus.tsx` | Isometric campus, pan and zoom, station labels |
-| `src/Bench.tsx` | Six hands-on workbenches and the changeover view |
+| `src/Bench.tsx` | Five hands-on workbenches and the changeover view |
+| `src/Vsm.tsx` | Value stream map with the standard symbols |
 | `src/App.tsx` | Setup, shift, debrief, saving |
 
 Cycle times, prices, defect rates and targets are our own balancing values, not from the documents.
@@ -27,6 +28,8 @@ Order arrives → release its ticket to the first bay → queue → changeover i
 | Valve Body | Casting → Lathe → Welding → QC |
 
 Routes live in `PARTS`, contracts in `CONTRACTS`, bay positions in `LAYOUTS` and timings in `TIMES`, all in `src/engine.ts`.
+
+QC is automatic: it inspects every part and sorts it to the truck, rework or scrap.
 
 ## Lean tools
 One-piece flow, Kanban, Jidoka, SMED, poka-yoke, TPM, cell layout and heijunka. Round 2 allows two, round 3 allows four. The debrief ranks them by replaying the same shift on Auto-Run with each tool added.
