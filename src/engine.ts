@@ -67,8 +67,8 @@ export interface Job { part: PartId; qty: number; due: number; flex?: boolean; r
 export type Plan = (number | null)[];
 // orders: part, qty, arrival (share of shift), time allowed (share of shift). The last order of tier 2+ is a rush job.
 export const CONTRACTS: Contract[] = [
-  { name: 'Bushing run', bays: ['lathe', 'qc'], stars: 1, blurb: 'One machine, one part. Watch tool wear.', hands: 'lathe', target: 870,
-    orders: [['bushing', 5, 0, 0.36], ['bushing', 6, 0.12, 0.5], ['bushing', 5, 0.36, 0.45], ['bushing', 5, 0.52, 0.42]] },
+  { name: 'Bushing run', bays: ['lathe', 'qc'], stars: 1, blurb: 'One machine, one part. Watch tool wear.', hands: 'lathe', target: 690,
+    orders: [['bushing', 4, 0, 0.4], ['bushing', 4, 0.14, 0.5], ['bushing', 4, 0.34, 0.48], ['bushing', 4, 0.5, 0.46]] },
   { name: 'Forged shafts', bays: ['forge', 'lathe', 'qc'], stars: 2, blurb: 'Two parts share the lathe, so changeovers start to bite.', hands: 'forge', target: 490, breakdown: true,
     orders: [['shaft', 3, 0, 0.5], ['bushing', 3, 0.04, 0.45], ['shaft', 3, 0.2, 0.62], ['bushing', 2, 0.38, 0.52], ['shaft', 1, 0.52, 0.4]] },
   { name: 'Chassis brackets', bays: ['forge', 'lathe', 'weld', 'qc'], stars: 3, blurb: 'Routes branch after the forge. Keep both sides fed.', hands: 'weld', target: 740, breakdown: true,

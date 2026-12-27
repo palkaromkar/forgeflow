@@ -182,6 +182,10 @@ test('only the platform file touches the device, and nothing loads from the netw
   for (const f of readdirSync(new URL('../src', import.meta.url))) { const t = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'); if (f !== 'platform.ts') assert.ok(!/localStorage|navigator\.|visibilitychange/.test(t), f); assert.ok(!/https?:\/\//.test(t), f); }
   assert.ok(!/https?:\/\//.test(readFileSync(new URL('../index.html', import.meta.url), 'utf8')));
 });
+test('the starter contract forgives a slow player on Auto-Run, but not a worn tool', () => {
+  const play = (dressing: boolean) => { let shipped = 0, wins = 0; for (let seed = 1; seed <= 40; seed++) { const s = createSim({ contract: 0, seed }); while (!s.over) { for (const o of s.orders) if (o.arr + 20 <= s.t) release(s, o.id); if (dressing && s.st.lathe.wear > 58) dress(s); step(s); } const r = report(s); shipped += r.shipped / r.demand / 40; wins += +r.stars[0] / 40; } return { shipped, wins }; };
+  const good = play(true), careless = play(false); assert.ok(good.shipped > 0.95 && good.wins > 0.6, JSON.stringify(good)); assert.ok(careless.wins < 0.2, JSON.stringify(careless));
+});
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }
   configure({}); assert.equal(compareRules(run({ contract: 1, seed: 3 })).length, 5);
