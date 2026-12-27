@@ -27,4 +27,5 @@ iOS builds need a Mac with Xcode and a paid Apple Developer account. Android nee
 - Keep game rules in the engine and add a test for each.
 - Never rename a save field or reorder `CONTRACTS`. Add new ones at the end.
 - Design each screen at 360 px wide first, using taps only.
+- After any layout change, run `node test/phone.cjs screens` and `node test/phone.cjs bench` (they need Playwright). They check four phone sizes, upright and sideways, for anything cut off or out of reach.
 - Load nothing from the network while playing.

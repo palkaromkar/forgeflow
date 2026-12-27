@@ -24,7 +24,7 @@ export default function Vsm({ sim, r }: { sim: Sim; r: Report }) {
   const worst = route.map((_, i) => i).reduce((a, b) => (wait(b) > wait(a) ? b : a), 0), slowest = route.filter(id => id !== 'qc').reduce((a, b) => (sim.st[b].setup > sim.st[a].setup ? b : a)), first = LEFT + GAP + BOX / 2, pc = (LEFT + 110 + mid - 55) / 2 - 88;
   return <div>
     {flows.length > 1 && <div className="flex flex-wrap gap-1.5 mt-3">{flows.map(p => <button key={p.key} aria-pressed={p === flow} onClick={() => setPick(p.key)} className="min-h-[44px] px-3.5 rounded-xl border-2 font-bold text-[14px] cursor-pointer" style={{ borderColor: p === flow ? '#1d6fe2' : '#d5dce6', background: p === flow ? '#eff6ff' : '#fff' }}>{title(p)}</button>)}</div>}
-    <div className="overflow-x-auto mt-3" tabIndex={0} aria-label="Value stream map, scrolls sideways">
+    <div data-wide="1" className="overflow-x-auto mt-3" tabIndex={0} aria-label="Value stream map, scrolls sideways">
       <svg viewBox={`0 0 ${W} 540`} style={{ width: '100%', maxWidth: W, minWidth: W * 0.86 }} fontSize="15" fill={INK} role="img" aria-label={`Value stream map for ${title(flow)}: ${route.map((id, i) => `wait ${sec(wait(i))}, ${STATIONS[id].name} ${sec(work(i))}`).join(', ')}. Lead time ${sec(lead)}.`}>
         <defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0l10 5 -10 5z" fill={INK} /></marker></defs>
         {/* Information flow */}

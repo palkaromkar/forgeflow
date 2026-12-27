@@ -2,6 +2,8 @@
 /* Bundled, so the game needs no network. */
 @font-face { font-family: 'Plus Jakarta Sans'; font-display: swap; font-weight: 200 800; src: url('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-display: swap; font-weight: 200 800; src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2'); }
+/* A phone on its side. */
+@custom-variant short (@media (max-height: 480px));
 @theme {
   --font-sans: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
