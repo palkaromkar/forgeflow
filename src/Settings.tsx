@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { FIELDS, IDS, PARTS, RULES, STATIONS, isChanged, type Config, type PartId, type Rule } from './engine.ts';
+import { FIELDS, IDS, PARTS, RULES, STATIONS, isChanged, REAL_SHOP, type Config, type PartId, type Rule } from './engine.ts';
 import { PartIcon } from './Campus.tsx';
 
 export const RULE: Record<Rule, [string, string]> = {
   fifo: ['First in, first out', 'Parts run in the order they arrive. Simple, but blind to due dates and changeovers.'],
   edd: ['Earliest due date', 'The most urgent order goes first. Can add changeovers, and helps least when everything is already late.'],
-  short: ['Shortest job', 'The order with the fewest parts left goes first. Small orders get out fast, big ones wait.'],
+  short: ['Shortest job', 'The order with the least work left at this bay goes first. Small, simple orders get out fast, big ones wait.'],
   setup: ['Same setup', 'Runs parts that fit the current tooling first. Fewest changeovers, but the odd part out can ship late.'],
 };
 export function RulePicker({ value, onPick }: { value: Rule | null; onPick: (r: Rule) => void }) {
@@ -27,7 +27,7 @@ function Num({ id, cfg, set }: { id: string; cfg: Config; set: (id: string, v: n
 const GROUPS: [string, string, string[]][] = [
   ['Changeovers and flow', '', ['setup.auto', 'setup.hands', 'pallet', 'cap']],
   ['What the lean tools do', 'SMED is set from published CNC results. The other two are estimates.', ['smed', 'poka', 'tpm']],
-  ['Lathe upkeep', 'The tool starts making bad parts above 60% wear.', ['wear', 'dress', 'down']],
+  ['Lathe upkeep and raw stock', 'The tool starts making bad parts above 60% wear.', ['wear', 'dress', 'down', 'stock']],
   ['Money', '', ['late', 'holding', 'fluid']],
 ];
 const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
@@ -42,13 +42,14 @@ export default function Settings({ cfg, rule, onChange, onRule, onClose }: { cfg
     <p className="mt-1 max-w-[68ch]">Match the game to your own shop. Changed values turn blue, and clearing a box brings its default back. Profit targets adjust to your numbers, but stars only count with the defaults.</p>
     <div className="grid md:grid-cols-2 gap-x-8 gap-y-7 mt-5 [&>*]:min-w-0">
       <section><h2 className={H}>Queue rule</h2><p className="text-[14px] text-mute mb-2">What each bay works on next. You can change it for a single bay during the shift.</p><RulePicker value={rule} onPick={onRule} /></section>
+      <section><h2 className={H}>Quality level</h2><p className="text-[14px] text-mute mb-2">Training makes defects common, so one short shift has something to learn from. Real shop scraps about 5%, as one working job shop reported.</p><div className="seg">{([['Training', false], ['Real shop, 5% scrap', true]] as const).map(([n, real]) => { const on = real ? Object.entries(REAL_SHOP).every(([k, v]) => cfg[k] === v) : Object.keys(REAL_SHOP).every(k => cfg[k] === undefined); return <button key={n} aria-pressed={on} onClick={() => { const c = { ...cfg }; for (const k in REAL_SHOP) delete c[k]; onChange(real ? { ...c, ...REAL_SHOP } : c); }}>{n}</button>; })}</div></section>
       {GROUPS.map(([name, note, ids]) => <section key={name}><h2 className={H}>{name}</h2>{note && <p className="text-[14px] text-mute">{note}</p>}<div className="grid gap-1.5 mt-2">{ids.map(id => <div key={id} className="grid grid-cols-[1fr_84px_46px] items-center gap-2 text-[15px] font-semibold"><span className="leading-tight">{FIELDS[id].label}</span>{num(id)}<span className="text-[14px] text-mute">{FIELDS[id].unit}</span></div>)}</div></section>)}
       <section><h2 className={H}>Workbench windows</h2><p className="text-[14px] text-mute">The range to hit when you work a bay by hand.</p><div className="grid grid-cols-[1fr_76px_76px_34px] items-center gap-x-2 gap-y-1.5 mt-2 text-[15px] font-semibold"><span /><span className={th}>Lowest</span><span className={th}>Highest</span><span />{WINDOWS.map(([id, n]) => [<span key={id + 'n'} className="leading-tight">{n}</span>, num(`${id}.lo`), num(`${id}.hi`), <span key={id + 'u'} className="text-[14px] text-mute">{FIELDS[`${id}.lo`].unit}</span>])}</div></section>
-      <section className="md:col-span-2"><h2 className={H}>Bays</h2><p className="text-[14px] text-mute">Seconds per part, share of runs that go wrong on Auto-Run, and running cost. These are estimates, so your own figures are better.</p>
+      <section className="md:col-span-2"><h2 className={H}>Bays</h2><p className="text-[14px] text-mute">Seconds for a typical part, share of runs that go wrong on Auto-Run, and running cost. These are estimates, so your own figures are better.</p>
         <div className="grid grid-cols-[minmax(62px,1.4fr)_repeat(4,minmax(0,1fr))] items-center gap-1.5 sm:gap-2 mt-2 text-[15px] font-semibold"><span /><span className={th}>Auto-Run, s</span><span className={th}>By hand, s</span><span className={th}>Defects, %</span><span className={th}>Cost, $/s</span>
           {IDS.map(id => [<span key={id} className="text-[14px] sm:text-[15px]">{STATIONS[id].name}</span>, num(`${id}.auto`), ...(id === 'qc' ? [<span key="h" className="text-right text-mute">–</span>, <span key="f" className="text-right text-mute">–</span>] : [num(`${id}.hands`), num(`${id}.fail`)]), num(`${id}.rate`)])}</div></section>
-      <section className="md:col-span-2"><h2 className={H}>Parts</h2><p className="text-[14px] text-mute">Selling price and material for one part. The price of your own route follows from its bays.</p>
-        <div className="grid md:grid-cols-2 gap-x-8 gap-y-1.5 mt-2">{parts.map(p => <div key={p} className="grid grid-cols-[30px_1fr_80px_80px] items-end gap-2 text-[15px] font-semibold"><span className="self-center"><PartIcon part={p} size={30} /></span><span className="leading-tight self-center">{PARTS[p].name}</span><span><span className={`${th} block`}>Price, $</span>{num(`${p}.price`)}</span><span>{PARTS[p].kit ? null : <><span className={`${th} block`}>Material, $</span>{num(`${p}.material`)}</>}</span></div>)}</div></section>
+      <section className="md:col-span-2"><h2 className={H}>Parts</h2><p className="text-[14px] text-mute">Time compares a part with a typical one: 0.6 takes 60% of the bay's seconds. Your own route sets its price from its bays and complexity.</p>
+        <div className="grid md:grid-cols-2 gap-x-8 gap-y-1.5 mt-2">{parts.map(p => <div key={p} className="grid grid-cols-[30px_1fr_62px_66px_66px] items-end gap-2 text-[15px] font-semibold"><span className="self-center"><PartIcon part={p} size={30} /></span><span className="leading-tight self-center">{PARTS[p].name}</span><span><span className={`${th} block`}>Time, ×</span>{num(`${p}.time`)}</span><span><span className={`${th} block`}>Price, $</span>{num(`${p}.price`)}</span><span>{PARTS[p].kit ? null : <><span className={`${th} block whitespace-nowrap`}>Metal, $</span>{num(`${p}.material`)}</>}</span></div>)}</div></section>
     </div>
     <div className="sticky -bottom-3 mt-4 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 px-4 sm:px-6 pt-3 pb-6 flex gap-2 rounded-b-2xl bg-white border-t border-line"><button className="btn !min-h-[54px]" disabled={!any} onClick={() => { onChange({}); onRule('fifo'); }}>Reset all</button><button className="btn go flex-1 !min-h-[54px] text-[17px] shadow-lg" onClick={onClose}>{isChanged() ? 'Use these values' : 'Done'}</button></div>
   </div></div>;
