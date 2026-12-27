@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .tabular { font-variant-numeric: tabular-nums; }
+    .no-select { user-select: none; -webkit-user-select: none; touch-action: none; }
+    @keyframes spinStripe { from { transform: translateY(0); } to { transform: translateY(10px); } }
+    @keyframes chipFly {
+      0% { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+      100% { opacity: 0; transform: translate(26px, 32px) rotate(140deg); }
+    }
+    @keyframes mistPulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 0.78; } }
+    .spin-active { animation: spinStripe 0.16s linear infinite; }
+    .chip-active { animation: chipFly 0.52s ease-out infinite; }
+    .chip-d { animation-delay: -0.26s; }
+    .mist-active { animation: mistPulse 0.38s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-transparent antialiased p-0 m-0">
+  <div class="rounded-2xl border border-[#D5DCE6] bg-white text-[#182230] shadow-sm overflow-hidden no-select">
+    <!-- Top Bar + Part Complexity Switcher -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#E5EBF2] bg-[#FAFBFD]">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#0E7490] shrink-0"></span>
+        <span class="text-xs font-bold">LATHE</span>
+        <div class="inline-flex rounded-md bg-[#E8EDF3] p-0.5 text-[11px] font-semibold">
+          <button id="specBushing" onclick="selectSpec('bushing')" class="px-2 py-0.5 rounded text-[#4A5A70] transition">Bushing</button>
+          <button id="specFlange" onclick="selectSpec('flange')" class="px-2 py-0.5 rounded bg-white text-[#182230] shadow-sm transition">Flange</button>
+          <button id="specJournal" onclick="selectSpec('journal')" class="px-2 py-0.5 rounded text-[#4A5A70] transition">Journal</button>
+        </div>
+      </div>
+      <div class="flex items-center gap-2.5 text-xs">
+        <div class="flex items-center gap-1">
+          <span class="text-[#4A5A70]">Wear</span>
+          <div class="w-12 h-2 rounded-full bg-[#E8EDF3] overflow-hidden">
+            <div id="wearBar" class="h-full bg-[#0E7490] transition-all duration-150" style="width: 10%"></div>
+          </div>
+          <span id="wearText" class="font-mono tabular font-semibold w-7 text-right">10%</span>
+        </div>
+        <span id="specTag" class="font-mono tabular text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1]">IT9</span>
+      </div>
+    </div>
+
+    <!-- Visual Lathe Stage -->
+    <div class="bg-[#F4F6F9] px-3 pt-1.5 pb-1">
+      <svg viewBox="0 0 640 144" class="w-full h-auto block" role="img" aria-label="Lathe turning roughing vs finishing simulation">
+        <!-- Machine Bed -->
+        <rect x="18" y="108" width="604" height="26" rx="6" fill="#0E7490" stroke="#155E75" stroke-width="1.4" />
+        <rect x="28" y="99" width="584" height="11" rx="3" fill="#CBD5E1" stroke="#64748B" stroke-width="1" />
+
+        <!-- Headstock -->
+        <rect x="18" y="16" width="124" height="84" rx="8" fill="#0891B2" stroke="#155E75" stroke-width="1.6" />
+        <rect x="32" y="28" width="70" height="28" rx="4" fill="#E2E8F0" stroke="#475569" stroke-width="1.1" />
+        <text id="rpmReadout" x="67" y="46" text-anchor="middle" font-size="11" font-family="monospace" font-weight="700" fill="#182230">850 RPM</text>
+        <text id="feedReadout" x="67" y="72" text-anchor="middle" font-size="10" font-family="monospace" font-weight="600" fill="#ECFEFF">f = 0.35 mm/r</text>
+        <circle cx="48" cy="86" r="5" fill="#15803D" />
+        <circle cx="68" cy="86" r="5" fill="#DC2626" />
+
+        <!-- Chuck -->
+        <rect x="142" y="30" width="38" height="58" rx="4" fill="#64748B" stroke="#334155" stroke-width="1.4" />
+        <rect x="150" y="25" width="18" height="9" rx="2" fill="#94A3B8" stroke="#334155" stroke-width="1" />
+        <rect x="150" y="84" width="18" height="9" rx="2" fill="#94A3B8" stroke="#334155" stroke-width="1" />
+
+        <!-- Target Ghost + Allowance Ghost -->
+        <rect id="allowGhost" x="180" y="38" width="224" height="42" rx="2" fill="none" stroke="#0284C7" stroke-width="1.1" stroke-dasharray="3 3" opacity="0.7" />
+        <rect id="targetGhost" x="180" y="42" width="224" height="34" rx="2" fill="none" stroke="#15803D" stroke-width="1.4" stroke-dasharray="5 3" opacity="0.85" />
+
+        <!-- Spinning Workpiece -->
+        <clipPath id="partClip"><rect id="partClipRect" x="180" y="32" width="224" height="54" rx="2" /></clipPath>
+        <rect id="workpiece" x="180" y="32" width="224" height="54" rx="2" fill="#CBD5E1" stroke="#334155" stroke-width="1.5" />
+
+        <!-- Surface Finish Scallop Marks (visible when Rough/Worn, silky sheen when Fine!) -->
+        <g id="scallopMarks" clip-path="url(#partClip)" stroke="#475569" stroke-width="1.4" opacity="0">
+          <line x1="194" y1="24" x2="194" y2="94" /><line x1="208" y1="24" x2="208" y2="94" />
+          <line x1="222" y1="24" x2="222" y2="94" /><line x1="236" y1="24" x2="236" y2="94" />
+          <line x1="250" y1="24" x2="250" y2="94" /><line x1="264" y1="24" x2="264" y2="94" />
+          <line x1="278" y1="24" x2="278" y2="94" /><line x1="292" y1="24" x2="292" y2="94" />
+          <line x1="306" y1="24" x2="306" y2="94" /><line x1="320" y1="24" x2="320" y2="94" />
+          <line x1="334" y1="24" x2="334" y2="94" /><line x1="348" y1="24" x2="348" y2="94" />
+          <line x1="362" y1="24" x2="362" y2="94" /><line x1="376" y1="24" x2="376" y2="94" />
+          <line x1="390" y1="24" x2="390" y2="94" />
+        </g>
+
+        <g id="spinLines" clip-path="url(#partClip)" opacity="0.45">
+          <rect x="180" y="24" width="224" height="3" fill="#FFFFFF" />
+          <rect x="180" y="38" width="224" height="3" fill="#64748B" />
+          <rect x="180" y="52" width="224" height="3" fill="#FFFFFF" />
+          <rect x="180" y="66" width="224" height="3" fill="#64748B" />
+          <rect x="180" y="80" width="224" height="3" fill="#FFFFFF" />
+        </g>
+
+        <!-- Mirror Gloss Band (shows when Ra <= 1.6 µm!) -->
+        <rect id="glossBand" x="180" y="45" width="224" height="8" fill="#FFFFFF" opacity="0" clip-path="url(#partClip)" />
+
+        <!-- Coolant Nozzle + Mist -->
+        <path d="M 332 8 Q 332 24 308 32" fill="none" stroke="#64748B" stroke-width="5.5" stroke-linecap="round" />
+        <polygon id="coolantMist" points="304,32 284,56 320,56" fill="#38BDF8" opacity="0" />
+
+        <!-- Cutting Tool Carriage -->
+        <g id="toolCarriage" transform="translate(0,0)">
+          <polygon id="insertTip" points="292,86 308,86 300,76" fill="#F59E0B" stroke="#92400E" stroke-width="1.2" />
+          <rect x="282" y="86" width="38" height="18" rx="3" fill="#475569" stroke="#1E293B" stroke-width="1.2" />
+          <rect x="268" y="99" width="66" height="9" rx="2" fill="#64748B" stroke="#334155" stroke-width="1" />
+        </g>
+
+        <!-- Flying Chips -->
+        <g id="chips" opacity="0">
+          <path class="chip-active" d="M 304 78 Q 312 70 316 80" fill="none" stroke="#475569" stroke-width="2.2" stroke-linecap="round" />
+          <path class="chip-active chip-d" d="M 298 80 Q 308 74 310 86" fill="none" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" />
+        </g>
+
+        <!-- Tailstock -->
+        <rect x="478" y="30" width="112" height="70" rx="8" fill="#0E7490" stroke="#155E75" stroke-width="1.5" />
+        <polygon points="478,52 450,59 478,66" fill="#94A3B8" stroke="#334155" stroke-width="1.2" />
+        <circle cx="588" cy="64" r="12" fill="#E2E8F0" stroke="#475569" stroke-width="1.8" />
+        <circle cx="588" cy="64" r="3.5" fill="#475569" />
+
+        <!-- Surface Finish Pill Inside Stage -->
+        <g transform="translate(194,10)">
+          <rect id="raPillBg" x="0" y="0" width="136" height="18" rx="9" fill="#FFFFFF" stroke="#D5DCE6" stroke-width="1" />
+          <text id="raPillText" x="68" y="13" text-anchor="middle" font-size="10.5" font-family="monospace" font-weight="700" fill="#4A5A70">Ra 12.5 µm · Stock</text>
+        </g>
+      </svg>
+    </div>
+
+    <!-- DUAL-ZONE Tolerance + Surface Finish Readouts (ISO 286 + ISO 1302) -->
+    <div class="px-3.5 pt-2 pb-2 space-y-1.5 border-t border-[#E5EBF2]">
+      <div class="flex flex-wrap items-center justify-between gap-1 text-xs">
+        <span class="text-[#4A5A70]">Ø <strong id="targetLabel" class="font-mono tabular text-[#15803D]">50.00 ±0.05</strong> · Req <strong id="raTargetLabel" class="font-mono tabular text-[#0369A1]">Ra ≤ 1.6 µm</strong></span>
+        <span class="flex items-center gap-1.5">
+          <span id="diaReadout" class="font-mono tabular text-sm font-bold text-[#182230]">52.40 mm</span>
+          <span id="raBadge" class="font-mono tabular text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#E8EDF3] text-[#4A5A70]">Ra 12.5</span>
+        </span>
+      </div>
+
+      <!-- Dual-Zone Bar: Stock -> Roughing Allowance (blue-sky) -> Final Finish Green Zone -> Scrap -->
+      <div class="relative h-5 rounded-full bg-[#FEF3C7] border border-[#D5DCE6] overflow-hidden">
+        <!-- Roughing Allowance Zone (0.30–0.50 mm oversize!) -->
+        <div id="roughZone" class="absolute inset-y-0 bg-[#BAE6FD] border-x border-[#0284C7]/50" style="left: 56%; width: 16%"></div>
+        <!-- Final Finishing Green Zone -->
+        <div id="finishZone" class="absolute inset-y-0 bg-[#22C55E]" style="left: 77%; width: 9%"></div>
+        <!-- Scrap (Undersize) -->
+        <div id="scrapZone" class="absolute inset-y-0 right-0 bg-[#FCA5A5]" style="left: 86%; width: 14%"></div>
+        <!-- Center nominal tick -->
+        <div id="nomTick" class="absolute inset-y-0 w-0.5 bg-[#14532D]" style="left: 81.5%"></div>
+        <!-- Live Marker -->
+        <div id="gaugeMarker" class="absolute top-0 bottom-0 w-1.5 rounded-full bg-[#182230] shadow" style="left: 3%"></div>
+      </div>
+
+      <div class="flex justify-between text-[11px] font-medium text-[#4A5A70]">
+        <span>Bulk Stock</span>
+        <span class="text-[#0369A1] font-semibold">Rough Stop (0.30–0.50)</span>
+        <span class="text-[#15803D] font-bold">● Finish Spec</span>
+        <span class="text-[#DC2626]">■ Scrap</span>
+      </div>
+    </div>
+
+    <!-- Bottom Thumb Controls -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#FAFBFD] border-t border-[#E5EBF2]">
+      <div class="flex items-center gap-1.5">
+        <button id="coolantBtn" onclick="toggleCoolant()" class="h-10 px-2.5 rounded-lg text-xs font-semibold border border-[#0E7490] bg-[#CFFAFE] text-[#155E75] transition">
+          Coolant: ON
+        </button>
+        <div class="inline-flex rounded-lg bg-[#E8EDF3] p-0.5 text-xs font-semibold">
+          <button id="feedRough" onclick="setFeed('rough')" class="h-9 px-2.5 rounded-md bg-[#0284C7] text-white shadow-sm transition">Rough</button>
+          <button id="feedFine" onclick="setFeed('fine')" class="h-9 px-2.5 rounded-md text-[#4A5A70] transition">Fine</button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button id="cutBtn"
+          onpointerdown="startCut(event)"
+          onpointerup="stopCut()"
+          onpointerleave="stopCut()"
+          onpointercancel="stopCut()"
+          class="h-10 px-4 rounded-lg text-xs font-bold bg-[#1D6FE2] active:bg-[#1E40AF] text-white shadow-sm transition">
+          HOLD TO CUT
+        </button>
+        <button onclick="dressTool()" class="h-10 px-2.5 rounded-lg text-xs font-semibold border border-[#D5DCE6] bg-white text-[#182230] hover:bg-[#F1F5F9]">
+          Dress
+        </button>
+        <button onclick="finishPart()" class="h-10 px-3 rounded-lg text-xs font-bold bg-[#15803D] text-white hover:bg-[#166534]">
+          Done →
+        </button>
+      </div>
+    </div>
+
+    <!-- Result / Engineering Insight Strip -->
+    <div id="feedbackStrip" class="px-3.5 py-2 text-xs font-medium bg-[#EFF6FF] text-[#1E3A8A] border-t border-[#DBEAFE] flex items-center justify-between gap-2">
+      <span id="feedbackText"><strong>Rough</strong> cuts fast to the blue <strong>0.30–0.50 mm allowance</strong> — then switch to <strong>Fine</strong> to hit both Ø and <strong>Ra ≤ 1.6 µm</strong>!</span>
+      <button id="nextBtn" onclick="nextPart()" class="hidden shrink-0 px-2.5 py-1 rounded-md bg-[#182230] text-white font-semibold">Next Part</button>
+    </div>
+  </div>
+
+  <script>
+    const SPECS = {
+      bushing: { name: 'Spacer Bushing', grade: 'IT11', tol: 0.15, raMax: 6.3, roughLeft: 50, roughWidth: 16, finLeft: 69, finWidth: 17 },
+      flange:  { name: 'Hydraulic Flange', grade: 'IT9', tol: 0.05, raMax: 1.6, roughLeft: 56, roughWidth: 16, finLeft: 77, finWidth: 9 },
+      journal: { name: 'Bearing Journal', grade: 'IT6', tol: 0.02, raMax: 0.8, roughLeft: 56, roughWidth: 16, finLeft: 79, finWidth: 5 }
+    };
+    const TARGET = 50.00;
+    let specKey = 'flange';
+    let dia = 52.40;
+    let ra = 12.5;
+    let wear = 10;
+    let coolant = true;
+    let feed = 'rough';
+    let cutting = false;
+    let finished = false;
+    let lastTs = null;
+
+    function selectSpec(key) {
+      specKey = key;
+      ['bushing', 'flange', 'journal'].forEach(k => {
+        document.getElementById('spec' + k[0].toUpperCase() + k.slice(1)).className =
+          k === key ? 'px-2 py-0.5 rounded bg-white text-[#182230] shadow-sm transition' : 'px-2 py-0.5 rounded text-[#4A5A70] transition';
+      });
+      const s = SPECS[key];
+      document.getElementById('specTag').textContent = s.grade;
+      document.getElementById('targetLabel').textContent = `50.00 ±${s.tol.toFixed(2)}`;
+      document.getElementById('raTargetLabel').textContent = `Ra ≤ ${s.raMax.toFixed(1)} µm`;
+      document.getElementById('roughZone').style.left = s.roughLeft + '%';
+      document.getElementById('roughZone').style.width = s.roughWidth + '%';
+      document.getElementById('finishZone').style.left = s.finLeft + '%';
+      document.getElementById('finishZone').style.width = s.finWidth + '%';
+      document.getElementById('scrapZone').style.left = (s.finLeft + s.finWidth) + '%';
+      document.getElementById('scrapZone').style.width = (100 - s.finLeft - s.finWidth) + '%';
+      document.getElementById('nomTick').style.left = (s.finLeft + s.finWidth / 2) + '%';
+      nextPart();
+    }
+
+    function diaToPct(d) {
+      const s = SPECS[specKey];
+      const upperTol = TARGET + s.tol;
+      const lowerTol = TARGET - s.tol;
+      if (d >= 50.50) return ((52.50 - d) / 2.00) * s.roughLeft;
+      if (d >= 50.30) return s.roughLeft + ((50.50 - d) / 0.20) * s.roughWidth;
+      if (d >= upperTol) return (s.roughLeft + s.roughWidth) + ((50.30 - d) / (50.30 - upperTol)) * (s.finLeft - (s.roughLeft + s.roughWidth));
+      if (d >= lowerTol) return s.finLeft + ((upperTol - d) / (upperTol - lowerTol)) * s.finWidth;
+      return (s.finLeft + s.finWidth) + ((lowerTol - d) / (lowerTol - 49.55)) * (100 - s.finLeft - s.finWidth);
+    }
+
+    function updateUI() {
+      const s = SPECS[specKey];
+      document.getElementById('gaugeMarker').style.left = Math.max(1, Math.min(98.5, diaToPct(dia))) + '%';
+      document.getElementById('diaReadout').textContent = dia.toFixed(2) + ' mm';
+
+      const raOk = ra <= s.raMax;
+      const raBadge = document.getElementById('raBadge');
+      raBadge.textContent = `Ra ${ra.toFixed(1)}`;
+      raBadge.className = raOk
+        ? 'font-mono tabular text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#166534]'
+        : 'font-mono tabular text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#B91C1C]';
+
+      const pillText = document.getElementById('raPillText');
+      pillText.textContent = `Ra ${ra.toFixed(1)} µm · ${ra <= 1.6 ? 'Smooth' : ra <= 6.3 ? 'Machined' : 'Rough'}`;
+      pillText.setAttribute('fill', raOk ? '#166534' : '#B45309');
+
+      // Show physical scallop marks for rough Ra, glossy sheen for fine Ra!
+      const scallopOpacity = ra > 6.3 ? 0.55 : ra > 3.2 ? 0.35 : ra > 1.6 ? 0.14 : 0;
+      document.getElementById('scallopMarks').setAttribute('opacity', scallopOpacity);
+      document.getElementById('glossBand').setAttribute('opacity', ra <= 1.6 ? '0.45' : ra <= 3.2 ? '0.18' : '0');
+
+      // Shrink workpiece SVG
+      const h = Math.max(24, 34 + (dia - 50.00) * 8);
+      const y = 59 - h / 2;
+      document.getElementById('workpiece').setAttribute('y', y);
+      document.getElementById('workpiece').setAttribute('height', h);
+      document.getElementById('partClipRect').setAttribute('y', y);
+      document.getElementById('partClipRect').setAttribute('height', h);
+      document.getElementById('toolCarriage').setAttribute('transform', `translate(0, ${(y + h) - 82})`);
+
+      // Wear
+      const wb = document.getElementById('wearBar');
+      wb.style.width = Math.min(100, wear).toFixed(0) + '%';
+      wb.className = wear > 65 ? 'h-full bg-[#DC2626] transition-all duration-150' : wear > 40 ? 'h-full bg-[#B45309] transition-all duration-150' : 'h-full bg-[#0E7490] transition-all duration-150';
+      document.getElementById('wearText').textContent = Math.min(100, wear).toFixed(0) + '%';
+
+      // Insert color (blue roughing / amber-green finishing look)
+      document.getElementById('insertTip').setAttribute('fill', feed === 'rough' ? '#0284C7' : '#22C55E');
+      document.getElementById('rpmReadout').textContent = feed === 'rough' ? '850 RPM' : '1,850 RPM';
+      document.getElementById('feedReadout').textContent = feed === 'rough' ? 'f = 0.35 mm/r' : 'f = 0.06 mm/r';
+
+      document.getElementById('spinLines').classList.toggle('spin-active', cutting);
+      document.getElementById('chips').setAttribute('opacity', cutting ? '1' : '0');
+      document.getElementById('coolantMist').setAttribute('opacity', cutting && coolant ? '0.6' : '0');
+      document.getElementById('coolantMist').classList.toggle('mist-active', cutting && coolant);
+    }
+
+    function computeCutRa() {
+      // Textbook-grounded Ra (µm) based on feed rate, nose wear, and coolant!
+      const base = feed === 'rough' ? 6.3 : 0.7;
+      const wearPenalty = wear > 65 ? (feed === 'rough' ? 3.2 : 1.4) : wear > 40 ? (feed === 'rough' ? 1.2 : 0.35) : 0;
+      const dryPenalty = coolant ? 0 : (feed === 'rough' ? 2.5 : 0.65);
+      return +(base + wearPenalty + dryPenalty).toFixed(1);
+    }
+
+    function loop(ts) {
+      if (lastTs !== null && cutting && !finished) {
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        const rate = feed === 'rough' ? 0.92 : 0.17;
+        const chatterBoost = wear > 65 ? 1.2 : 1.0;
+        dia = Math.max(49.55, dia - rate * chatterBoost * dt);
+        ra = computeCutRa();
+        const wearRate = (feed === 'rough' ? 13 : 5.5) * (coolant ? 0.55 : 1.85);
+        wear = Math.min(100, wear + wearRate * dt);
+        updateUI();
+        if (dia <= 49.55) finishPart();
+      }
+      lastTs = ts;
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+
+    function startCut(e) {
+      if (e) e.preventDefault();
+      if (finished) return;
+      cutting = true;
+      document.getElementById('cutBtn').textContent = feed === 'rough' ? 'ROUGHING...' : 'FINISHING...';
+      document.getElementById('cutBtn').className = feed === 'rough'
+        ? 'h-10 px-4 rounded-lg text-xs font-bold bg-[#0284C7] text-white shadow-sm transition'
+        : 'h-10 px-4 rounded-lg text-xs font-bold bg-[#15803D] text-white shadow-sm transition';
+      updateUI();
+    }
+
+    function stopCut() {
+      cutting = false;
+      document.getElementById('cutBtn').textContent = 'HOLD TO CUT';
+      document.getElementById('cutBtn').className = 'h-10 px-4 rounded-lg text-xs font-bold bg-[#1D6FE2] active:bg-[#1E40AF] text-white shadow-sm transition';
+      updateUI();
+    }
+
+    function toggleCoolant() {
+      coolant = !coolant;
+      const b = document.getElementById('coolantBtn');
+      b.textContent = coolant ? 'Coolant: ON' : 'Coolant: OFF';
+      b.className = coolant
+        ? 'h-10 px-2.5 rounded-lg text-xs font-semibold border border-[#0E7490] bg-[#CFFAFE] text-[#155E75] transition'
+        : 'h-10 px-2.5 rounded-lg text-xs font-semibold border border-[#D5DCE6] bg-white text-[#4A5A70] transition';
+    }
+
+    function setFeed(f) {
+      feed = f;
+      document.getElementById('feedRough').className = f === 'rough' ? 'h-9 px-2.5 rounded-md bg-[#0284C7] text-white shadow-sm transition' : 'h-9 px-2.5 rounded-md text-[#4A5A70] transition';
+      document.getElementById('feedFine').className = f === 'fine' ? 'h-9 px-2.5 rounded-md bg-[#15803D] text-white shadow-sm transition' : 'h-9 px-2.5 rounded-md text-[#4A5A70] transition';
+      updateUI();
+    }
+
+    function dressTool() {
+      wear = 0;
+      const strip = document.getElementById('feedbackStrip');
+      strip.className = 'px-3.5 py-2 text-xs font-medium bg-[#ECFEFF] text-[#155E75] border-t border-[#CFFAFE] flex items-center justify-between gap-2';
+      document.getElementById('feedbackText').innerHTML = 'New insert indexed — <strong>Wear 0%</strong>. Finish capability restored!';
+      updateUI();
+    }
+
+    function finishPart() {
+      if (finished) return;
+      stopCut();
+      finished = true;
+      const s = SPECS[specKey];
+      const delta = dia - TARGET;
+      const diaOk = Math.abs(delta) <= s.tol;
+      const raOk = ra <= s.raMax;
+      const strip = document.getElementById('feedbackStrip');
+      document.getElementById('nextBtn').classList.remove('hidden');
+
+      if (diaOk && raOk) {
+        strip.className = 'px-3.5 py-2 text-xs font-semibold bg-[#DCFCE7] text-[#166534] border-t border-[#BBF7D0] flex items-center justify-between gap-2';
+        document.getElementById('feedbackText').innerHTML = `● PASS (${s.grade})! Ø ${dia.toFixed(2)} mm &amp; Ra ${ra.toFixed(1)} µm meet drawing spec!`;
+      } else if (delta < -s.tol) {
+        strip.className = 'px-3.5 py-2 text-xs font-semibold bg-[#FEE2E2] text-[#B91C1C] border-t border-[#FECACA] flex items-center justify-between gap-2';
+        document.getElementById('feedbackText').innerHTML = `■ SCRAP! Undersize Ø ${dia.toFixed(2)} mm — cut below limit, metal cannot be added back.`;
+      } else if (diaOk && !raOk) {
+        strip.className = 'px-3.5 py-2 text-xs font-semibold bg-[#FEE2E2] text-[#B91C1C] border-t border-[#FECACA] flex items-center justify-between gap-2';
+        document.getElementById('feedbackText').innerHTML = `■ FAIL FINISH! Ø ${dia.toFixed(2)} mm is OK, but <strong>Ra ${ra.toFixed(1)} &gt; ${s.raMax.toFixed(1)} µm</strong> (rough pass/dull tool/dry cut)!`;
+      } else {
+        strip.className = 'px-3.5 py-2 text-xs font-semibold bg-[#FEF3C7] text-[#92400E] border-t border-[#FDE68A] flex items-center justify-between gap-2';
+        document.getElementById('feedbackText').innerHTML = `▲ REWORK! Oversize Ø ${dia.toFixed(2)} mm — switch to <strong>Fine</strong> to take off remaining stock.`;
+      }
+    }
+
+    function nextPart() {
+      const s = SPECS[specKey];
+      dia = 52.10 + Math.random() * 0.40;
+      ra = 12.5;
+      finished = false;
+      setFeed('rough');
+      document.getElementById('nextBtn').classList.add('hidden');
+      document.getElementById('feedbackStrip').className = 'px-3.5 py-2 text-xs font-medium bg-[#EFF6FF] text-[#1E3A8A] border-t border-[#DBEAFE] flex items-center justify-between gap-2';
+      document.getElementById('feedbackText').innerHTML = `<strong>${s.name} (${s.grade}):</strong> Rough to blue allowance, then <strong>Fine</strong> to hit Ø ±${s.tol.toFixed(2)} &amp; <strong>Ra ≤ ${s.raMax.toFixed(1)} µm</strong>.`;
+      updateUI();
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !e.repeat) { e.preventDefault(); startCut(); }
+    });
+    window.addEventListener('keyup', (e) => { if (e.code === 'Space') stopCut(); });
+
+    selectSpec('flange');
+  </script>
+</body>
+</html>

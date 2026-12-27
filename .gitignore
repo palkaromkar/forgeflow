@@ -1,0 +1,5 @@
+node_modules
+dist
+
+# Business plan: kept out while this repository is public
+docs/manufacturing_sim_plan.md

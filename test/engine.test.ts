@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim } from '../src/engine.ts';
+const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
+const all = { kanban: true, jidoka: true, smed: true };
+
+test('same seed and choices give the same shift', () => assert.deepEqual(run({ contract: 4, seed: 3 }), run({ contract: 4, seed: 3 })));
+test('every released part is shipped, scrapped, returned or still on the floor', () => {
+  for (let contract = 0; contract < 5; contract++) for (let seed = 1; seed < 30; seed++) for (const tools of [{}, all]) {
+    const s = run({ contract, seed, tools });
+    assert.equal(s.m.released, s.m.shipped + s.m.scrapped + s.m.escaped + s.units.length);
+    for (const o of s.orders) assert.equal(o.qty, o.good + o.toRelease + s.units.filter(u => u.order === o.id).length);
+  }
+});
+test('the ledger adds up to profit and uses the documented rates', () => {
+  const s = run({ contract: 3, seed: 5 }), r = report(s), l = Object.fromEntries(r.ledger);
+  assert.ok(Math.abs(r.profit - r.ledger.reduce((n, x) => n + x[1], 0)) < 1e-9);
+  assert.ok(Math.abs(-l['WIP holding'] - r.avgWip * 2.5 * 3) < 1e-6);
+  assert.equal(LEDGER.late, 0.3);
+});
+test('takt is shift time over demand', () => { const s = createSim({ contract: 0 }); assert.equal(report(s).takt, 180 / demand(s)); });
+test('Kanban never lets a bay exceed its cap, apart from returning rework', () => {
+  for (let contract = 0; contract < 5; contract++) for (const cap of [1, 2, 3]) run({ contract, seed: 9, cap, tools: { kanban: true } }, s => {
+    for (const id of IDS) assert.ok(load(s, id) <= cap + s.units.filter(u => u.reworked).length, `${id} over cap`);
+  });
+});
+test('Kanban at cap 1 never deadlocks', () => {
+  for (let contract = 0; contract < 5; contract++) for (let seed = 1; seed < 40; seed++) assert.ok(run({ contract, seed, cap: 1, tools: { kanban: true } }).m.shipped >= 4);
+});
+test('Jidoka leaves no wasted downstream runs', () => {
+  let push = 0;
+  for (let seed = 1; seed < 40; seed++) { push += run({ contract: 3, seed }).m.wastedRuns; assert.equal(run({ contract: 3, seed, tools: { jidoka: true } }).m.wastedRuns, 0); }
+  assert.ok(push > 0);
+});
+test('Kanban shortens lead time on average', () => {
+  const lead = (tools: any) => { let n = 0; for (let seed = 1; seed < 60; seed++) n += report(run({ contract: 1, seed, tools })).lead!; return n; };
+  assert.ok(lead({ kanban: true }) < lead({}));
+});
+test('a part is reworked once, then scrapped', () => run({ contract: 2, seed: 4 }, s => { for (const u of s.units) assert.ok(u.hist.filter(h => h.st === 'lathe').length <= 2); }));
+test('hands-on bays wait for the player, and good work earns three stars', () => {
+  const idle = createSim({ contract: 0, modes: { lathe: 'hands' } }); release(idle, 1);
+  for (let i = 0; i < 300; i++) step(idle);
+  assert.equal(idle.st.lathe.phase, 'ready');
+  let three = 0;
+  for (let c = 0; c < 5; c++) {
+    let best = 0;
+    for (const auto of [[], ['lathe'], ['forge', 'lathe']] as string[][]) for (const cap of [2, 3]) {
+      const modes = Object.fromEntries(IDS.map(i => [i, auto.includes(i) || i === 'qc' ? 'auto' : 'hands']));
+      const s = run({ contract: c, seed: 7, tools: all, cap, modes }, s => { for (const id of IDS) if (s.st[id].mode === 'hands' && s.st[id].phase === 'ready') startRun(s, id, { dia: 50, ra: 0.5 }); });
+      best = Math.max(best, report(s).stars.filter(Boolean).length);
+    }
+    if (best === 3) three++; else console.log(CONTRACTS[c].name, 'best stars', best);
+  }
+  assert.equal(three, 5);
+});
+test('routes only use bays the contract has', () => { for (const c of CONTRACTS) for (const [p] of c.orders) for (const id of PARTS[p].route) assert.ok(c.bays.includes(id)); });

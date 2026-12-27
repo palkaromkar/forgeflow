@@ -1,0 +1,304 @@
+// ForgeFlow simulation engine. No DOM, no React. State is plain JSON.
+// 1 simulated second = 1 game second (docs/validation_and_lean_spec.md, section 3).
+
+export type StationId = 'cast' | 'forge' | 'lathe' | 'weld' | 'qc';
+export type PartId = 'bushing' | 'shaft' | 'bracket' | 'flange' | 'valve';
+export type Defect = 'porosity' | 'misrun' | 'crack' | 'burnt' | 'oversize' | 'undersize' | 'rough' | 'fusion';
+export type Verdict = 'pass' | 'rework' | 'scrap';
+export type Mode = 'hands' | 'auto';
+export type Phase = 'idle' | 'setup' | 'ready' | 'run' | 'blocked' | 'down' | 'dress';
+
+export const STATIONS: Record<StationId, { name: string; rate: number; auto: number; hands: number; fail: number; cost: number }> = {
+  cast: { name: 'Casting', rate: 1.5, auto: 12, hands: 14, fail: 0.12, cost: 600 },
+  forge: { name: 'Forging', rate: 1.8, auto: 8, hands: 9, fail: 0.08, cost: 400 },
+  lathe: { name: 'Lathe', rate: 2.0, auto: 10, hands: 12, fail: 0.06, cost: 0 },
+  weld: { name: 'Welding', rate: 1.6, auto: 9, hands: 11, fail: 0.09, cost: 400 },
+  qc: { name: 'QC', rate: 1.0, auto: 4, hands: 4, fail: 0, cost: 0 },
+};
+export const IDS = Object.keys(STATIONS) as StationId[];
+
+export const PARTS: Record<PartId, { name: string; route: StationId[]; price: number; material: number; grade?: string; tol?: number; ra?: number }> = {
+  bushing: { name: 'Spacer Bushing', route: ['lathe', 'qc'], price: 85, material: 14, grade: 'IT11', tol: 0.08, ra: 3.2 },
+  shaft: { name: 'Gear Shaft', route: ['forge', 'lathe', 'qc'], price: 140, material: 26, grade: 'IT8', tol: 0.02, ra: 0.8 },
+  bracket: { name: 'Chassis Bracket', route: ['forge', 'weld', 'qc'], price: 135, material: 28 },
+  flange: { name: 'Hydraulic Flange', route: ['cast', 'lathe', 'qc'], price: 180, material: 45, grade: 'IT9', tol: 0.031, ra: 1.6 },
+  valve: { name: 'Valve Body', route: ['cast', 'lathe', 'weld', 'qc'], price: 290, material: 62, grade: 'IT9', tol: 0.031, ra: 1.6 },
+};
+
+export const DEFECTS: Record<Defect, { name: string; at: StationId; fix: 'rework' | 'scrap'; visible?: boolean }> = {
+  porosity: { name: 'Hidden porosity', at: 'cast', fix: 'scrap' },
+  misrun: { name: 'Cold misrun', at: 'cast', fix: 'scrap', visible: true },
+  crack: { name: 'Internal crack', at: 'forge', fix: 'scrap' },
+  burnt: { name: 'Burnt billet', at: 'forge', fix: 'scrap', visible: true },
+  oversize: { name: 'Oversize', at: 'lathe', fix: 'rework' },
+  undersize: { name: 'Undersize', at: 'lathe', fix: 'scrap' },
+  rough: { name: 'Finish too rough', at: 'lathe', fix: 'rework' },
+  fusion: { name: 'Lack of fusion', at: 'weld', fix: 'rework' },
+};
+
+export interface Contract { name: string; bays: StationId[]; stars: number; blurb: string; orders: [PartId, number, number, number][]; target: number; breakdown?: boolean }
+// orders: part, qty, arrival (share of shift), time allowed (share of shift). The last order of tier 2+ is a rush job.
+export const CONTRACTS: Contract[] = [
+  { name: 'Bushing run', bays: ['lathe', 'qc'], stars: 1, blurb: 'One machine, one part. Watch tool wear.', target: 350,
+    orders: [['bushing', 3, 0, 0.36], ['bushing', 4, 0.12, 0.5], ['bushing', 3, 0.36, 0.45], ['bushing', 3, 0.52, 0.42]] },
+  { name: 'Forged shafts', bays: ['forge', 'lathe', 'qc'], stars: 2, blurb: 'Two parts share the lathe, so changeovers start to bite.', target: 350, breakdown: true,
+    orders: [['shaft', 3, 0, 0.5], ['bushing', 3, 0.04, 0.45], ['shaft', 3, 0.2, 0.62], ['bushing', 2, 0.38, 0.52], ['shaft', 1, 0.52, 0.4]] },
+  { name: 'Chassis brackets', bays: ['forge', 'lathe', 'weld', 'qc'], stars: 3, blurb: 'Routes branch after the forge. Keep both sides fed.', target: 650, breakdown: true,
+    orders: [['bracket', 3, 0, 0.42], ['shaft', 3, 0.05, 0.5], ['bracket', 3, 0.25, 0.48], ['bushing', 3, 0.3, 0.45], ['shaft', 2, 0.5, 0.36]] },
+  { name: 'Hydraulic flanges', bays: ['cast', 'forge', 'lathe', 'qc'], stars: 4, blurb: 'Porosity hides until QC, after the lathe has paid for it.', target: 500, breakdown: true,
+    orders: [['flange', 3, 0, 0.45], ['bushing', 2, 0.05, 0.4], ['flange', 3, 0.2, 0.62], ['shaft', 2, 0.35, 0.55], ['flange', 1, 0.5, 0.45]] },
+  { name: 'Valve bodies', bays: ['cast', 'forge', 'lathe', 'weld', 'qc'], stars: 5, blurb: 'Every bay, high margins, long routes.', target: 900, breakdown: true,
+    orders: [['valve', 3, 0, 0.55], ['bracket', 3, 0.04, 0.45], ['valve', 2, 0.22, 0.58], ['shaft', 2, 0.36, 0.45], ['bracket', 1, 0.52, 0.3]] },
+];
+
+export const LEDGER = { late: 0.3, holding: 2.5, fluid: 0.15 };
+export const TIMES = { move: 2.5, setupHands: 4, setupAuto: 8, smed: 0.35, dress: 3, down: 12, wear: 7 };
+
+export interface Tools { kanban: boolean; jidoka: boolean; smed: boolean }
+export interface Order { id: number; part: PartId; qty: number; arr: number; due: number; rush: boolean; rel: number | null; toRelease: number; made: number; good: number; late: number }
+export interface Unit {
+  id: number; order: number; idx: number; part: PartId; step: number; loc: 'move' | 'queue' | 'at'; from: string; to: string; rem: number; born: number;
+  defect: Defect | null; found: boolean; reworked: boolean; stockBad: boolean; flash: boolean; dia: number; ra: number; va: number; hist: { st: StationId; cost: number }[]; escaped: boolean;
+}
+export interface Station {
+  mode: Mode; q: number[]; cur: number | null; phase: Phase; rem: number; total: number; last: PartId | null; wear: number; downLeft: number; wantDress: boolean;
+  va: number; setup: number; rework: number; down: number; blocked: number; starved: number; wait: number; entered: number; bad: number; qT: number; maxQ: number; ideal: number;
+}
+export interface Ev { t: number; kind: string; st?: StationId; text: string; unit?: number }
+export interface Sim {
+  contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
+  orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number;
+  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; escaped: number; wasted: number; wastedRuns: number; jidoka: number; changes: number; finds: Partial<Record<Defect, number>> };
+  events: Ev[]; seq: number;
+}
+
+// Randomness is keyed to order, piece and station, so every round faces the same luck.
+export function roll(...n: number[]) {
+  let h = 2166136261;
+  for (const x of n) { h ^= x + 0x9e3779b9; h = Math.imul(h, 16777619); h ^= h >>> 13; }
+  h = Math.imul(h ^ (h >>> 16), 2246822507); h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+export function createSim(o: { contract: number; T?: number; seed?: number; tools?: Partial<Tools>; cap?: number; modes?: Partial<Record<StationId, Mode>>; round?: number }): Sim {
+  const c = CONTRACTS[o.contract], T = o.T ?? 180, times = T > 200 ? 2 : 1, orders: Order[] = [];
+  // A standard shift is two waves of the quick shift's order book at the same pace.
+  for (let w = 0; w < times; w++) c.orders.forEach(([part, qty, a, d], i) => {
+    const span = T / times, arr = Math.round((w + a) * span);
+    orders.push({ id: orders.length + 1, part, qty, arr, due: Math.min(T, arr + Math.round(d * span)), rush: o.contract > 0 && i === c.orders.length - 1, rel: null, toRelease: qty, made: 0, good: 0, late: 0 });
+  });
+  const st = {} as Record<StationId, Station>;
+  for (const id of IDS) st[id] = { mode: o.modes?.[id] ?? 'auto', q: [], cur: null, phase: 'idle', rem: 0, total: 1, last: null, wear: id === 'lathe' ? 10 : 0, downLeft: 0, wantDress: false, va: 0, setup: 0, rework: 0, down: 0, blocked: 0, starved: 0, wait: 0, entered: 0, bad: 0, qT: 0, maxQ: 0, ideal: 0 };
+  return {
+    contract: o.contract, seed: o.seed ?? 7, T, t: 0, over: false, round: o.round ?? 1, tools: { kanban: false, jidoka: false, smed: false, ...o.tools }, cap: o.cap ?? 2,
+    orders, units: [], st, nextUnit: 1, relSeq: 0,
+    m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, escaped: 0, wasted: 0, wastedRuns: 0, jidoka: 0, changes: 0, finds: {} },
+    events: [], seq: 0,
+  };
+}
+
+const ev = (s: Sim, kind: string, text: string, st?: StationId, unit?: number) => { s.events.push({ t: s.t, kind, text, st, unit }); s.seq++; if (s.events.length > 30) s.events.shift(); };
+export const price = (o: Order) => Math.round(PARTS[o.part].price * (o.rush ? 1.25 : 1));
+export const unitOf = (s: Sim, id: number | null) => s.units.find(u => u.id === id);
+export const load = (s: Sim, id: StationId) => s.st[id].q.length + (s.st[id].cur !== null ? 1 : 0) + s.units.filter(u => u.loc === 'move' && u.to === id).length;
+/** True if a part will reach this bay without the player's hands on an earlier one. */
+export const onItsWay = (s: Sim, id: StationId) => s.units.some(u => {
+  const r = PARTS[u.part].route, k = r.indexOf(id);
+  if (k < 0 || u.to === 'dock') return false;
+  return k === u.step || (k > u.step && r.slice(u.step, k).every(x => s.st[x].mode === 'auto'));
+});
+const canEnter = (s: Sim, id: StationId) => !s.tools.kanban || load(s, id) < s.cap;
+export const demand = (s: Sim) => s.orders.reduce((n, o) => n + o.qty, 0);
+export const takt = (s: Sim) => s.T / demand(s);
+export const cycleOf = (s: Sim, id: StationId, u: Unit) => STATIONS[id][s.st[id].mode] + (id === 'lathe' && u.flash ? 4 : 0);
+export const setupOf = (s: Sim, mode: Mode) => (mode === 'auto' ? TIMES.setupAuto : TIMES.setupHands) * (s.tools.smed ? TIMES.smed : 1);
+
+export function release(s: Sim, id: number) {
+  const o = s.orders.find(o => o.id === id);
+  if (o && o.rel === null && o.arr <= s.t) o.rel = ++s.relSeq;
+}
+export function dress(s: Sim) { s.st.lathe.wantDress = true; }
+
+function feed(s: Sim) {
+  for (const o of s.orders.filter(o => o.rel !== null && o.toRelease > 0).sort((a, b) => a.rel! - b.rel!)) {
+    const first = PARTS[o.part].route[0];
+    while (o.toRelease > 0 && canEnter(s, first)) {
+      const idx = o.made++; o.toRelease--;
+      s.units.push({ id: s.nextUnit++, order: o.id, idx, part: o.part, step: 0, loc: 'move', from: 'raw', to: first, rem: TIMES.move, born: s.t, defect: null, found: false, reworked: false, stockBad: roll(s.seed, o.id, idx, 99) < 0.07, flash: false, dia: 0, ra: 0, va: 0, hist: [], escaped: false });
+      s.m.material += PARTS[o.part].material; s.m.released++;
+    }
+  }
+}
+
+const send = (u: Unit, from: string, to: string) => { u.loc = 'move'; u.from = from; u.to = to; u.rem = TIMES.move; };
+
+function scrap(s: Sim, u: Unit, at: StationId) {
+  const d = u.defect && DEFECTS[u.defect];
+  // Everything spent downstream of the station that caused the defect was wasted.
+  const from = d ? u.hist.map(h => h.st).lastIndexOf(d.at) : -1;
+  const after = from < 0 ? [] : u.hist.slice(from + 1).filter(h => h.st !== 'qc');
+  s.m.wasted += after.reduce((n, h) => n + h.cost, 0); s.m.wastedRuns += after.length;
+  s.m.scrapped++;
+  s.orders.find(o => o.id === u.order)!.toRelease++; // the customer still needs a good one
+  s.units.splice(s.units.indexOf(u), 1);
+  ev(s, 'scrap', `${d ? d.name : 'Good part'} scrapped${after.length ? `. ${after.length} later ${after.length > 1 ? 'runs' : 'run'} wasted` : ''}`, at, u.id);
+}
+function rework(s: Sim, u: Unit, at: StationId) {
+  if (u.reworked || !u.defect) return scrap(s, u, at);
+  const back = DEFECTS[u.defect].at;
+  ev(s, 'rework', `${DEFECTS[u.defect].name}: back to ${STATIONS[back].name}`, at, u.id);
+  u.reworked = true; u.step = PARTS[u.part].route.indexOf(back); u.found = false; s.m.reworked++;
+  send(u, at, back);
+}
+
+/** What an automatic cycle produces. Hands-on results come from the workbench instead. */
+function autoResult(s: Sim, id: StationId, u: Unit): Partial<Unit> {
+  const m = s.st[id], n = IDS.indexOf(id) + (u.reworked ? 10 : 0);
+  const first = PARTS[u.part].route[0] === id;
+  const p = STATIONS[id].fail + (id === 'lathe' && m.wear > 60 ? 0.35 : 0) + (first && u.stockBad && !u.reworked ? 1 : 0);
+  const bad = roll(s.seed, u.order, u.idx, n) < p, kind = roll(s.seed, u.order, u.idx, n + 40);
+  const part = PARTS[u.part];
+  if (id === 'lathe') {
+    const tol = part.tol!, j = roll(s.seed, u.order, u.idx, n + 60);
+    if (!bad) return { defect: u.defect, dia: 50 + (j - 0.5) * tol, ra: part.ra! * (0.8 + j * 0.15) };
+    if (m.wear > 60 && kind < 0.5) return { defect: u.defect ?? 'rough', dia: 50 + (j - 0.5) * tol, ra: part.ra! * 1.6 };
+    return kind < 0.7 ? { defect: u.defect ?? 'oversize', dia: 50 + tol * (1.3 + j), ra: part.ra! * 0.9 } : { defect: u.defect ?? 'undersize', dia: 50 - tol * (1.3 + j), ra: part.ra! * 0.9 };
+  }
+  if (!bad) return { flash: id === 'forge' ? kind < 0.2 : u.flash };
+  return { defect: u.defect ?? (id === 'cast' ? 'porosity' : id === 'forge' ? 'crack' : 'fusion') };
+}
+
+export const trueVerdict = (u: Unit): Verdict => (!u.defect ? 'pass' : DEFECTS[u.defect].fix === 'scrap' || u.reworked ? 'scrap' : 'rework');
+
+function complete(s: Sim, id: StationId) {
+  const m = s.st[id], u = unitOf(s, m.cur)!;
+  if (id === 'qc') {
+    const v = ((u as any).verdict as Verdict | undefined) ?? trueVerdict(u);
+    delete (u as any).verdict;
+    if (u.defect) s.m.finds[u.defect] = (s.m.finds[u.defect] ?? 0) + 1;
+    m.cur = null; m.phase = 'idle';
+    if (v === 'pass') { u.escaped = !!u.defect; if (!u.escaped) ev(s, 'pass', `${PARTS[u.part].name} passed`, id, u.id); send(u, 'qc', 'dock'); }
+    else if (v === 'rework') rework(s, u, id);
+    else scrap(s, u, id);
+    return;
+  }
+  const fresh = u.defect && DEFECTS[u.defect].at === id && !u.found;
+  if (fresh) {
+    m.bad++; u.found = true;
+    if (s.tools.jidoka || DEFECTS[u.defect!].visible) {
+      if (s.tools.jidoka) { s.m.jidoka++; ev(s, 'jidoka', `${DEFECTS[u.defect!].name} stopped at the source`, id, u.id); }
+      s.m.finds[u.defect!] = (s.m.finds[u.defect!] ?? 0) + 1;
+      m.cur = null; m.phase = 'idle';
+      if (DEFECTS[u.defect!].fix === 'scrap') scrap(s, u, id); else rework(s, u, id);
+      return;
+    }
+  }
+  m.phase = 'blocked'; push(s, id);
+}
+
+function push(s: Sim, id: StationId) {
+  const m = s.st[id], u = unitOf(s, m.cur)!, next = PARTS[u.part].route[u.step + 1];
+  if (!canEnter(s, next)) return;
+  u.step++; send(u, id, next); m.cur = null; m.phase = 'idle';
+}
+
+/** Start the machine on the loaded part. `result` is set by a hands-on workbench. */
+export function startRun(s: Sim, id: StationId, result?: Partial<Unit> & { verdict?: Verdict }) {
+  const m = s.st[id], u = unitOf(s, m.cur)!;
+  if (!u) return;
+  if (u.reworked && u.defect && DEFECTS[u.defect].at === id) u.defect = null; // the repair clears it, unless it fails again
+  if (id !== 'qc') {
+    if (!u.reworked || !u.hist.some(h => h.st === id)) m.entered++;
+    const r = result ?? autoResult(s, id, u);
+    // An earlier hidden defect stays with the part, whatever happens here.
+    Object.assign(u, r, { defect: u.defect ?? r.defect ?? null });
+  } else if (result?.verdict) (u as any).verdict = result.verdict;
+  m.phase = 'run'; m.rem = m.total = cycleOf(s, id, u); m.ideal += STATIONS[id].auto;
+  if (id === 'lathe' && !result) m.wear = Math.min(100, m.wear + TIMES.wear);
+}
+
+function runStation(s: Sim, id: StationId, dt: number) {
+  const m = s.st[id];
+  m.qT += m.q.length * dt; m.maxQ = Math.max(m.maxQ, m.q.length);
+  if (m.downLeft > 0) { m.downLeft -= dt; m.down += dt; if (m.downLeft <= 0) ev(s, 'fixed', `${STATIONS[id].name} is running again`, id); return; }
+  if (m.phase === 'dress') { m.rem -= dt; m.down += dt; if (m.rem <= 0) { m.wear = 0; m.phase = m.cur !== null ? 'ready' : 'idle'; } return; }
+  if (m.wantDress && (m.phase === 'idle' || m.phase === 'ready')) { m.wantDress = false; m.phase = 'dress'; m.rem = m.total = TIMES.dress; return; }
+  if (m.phase === 'blocked') { m.blocked += dt; push(s, id); }
+  if (m.phase === 'idle') {
+    if (!m.q.length) { m.starved += dt; return; }
+    const u = unitOf(s, m.q.shift()!)!;
+    m.cur = u.id; u.loc = 'at';
+    if (id !== 'qc' && m.last && m.last !== u.part) { m.phase = 'setup'; m.rem = m.total = setupOf(s, m.mode); s.m.changes++; }
+    else m.phase = 'ready';
+    m.last = u.part;
+  }
+  if (m.phase === 'setup') { m.rem -= dt; m.setup += dt; if (m.rem > 0) return; m.phase = 'ready'; }
+  if (m.phase === 'ready') { if (m.mode === 'auto') startRun(s, id); else { m.wait += dt; return; } }
+  if (m.phase === 'run') {
+    const u = unitOf(s, m.cur)!, cost = STATIONS[id].rate * dt;
+    m.rem -= dt;
+    if (u.reworked && u.hist.some(h => h.st === id)) { m.rework += dt; s.m.rework += cost; } else { m.va += dt; s.m.machine += cost; if (id !== 'qc') u.va += dt; }
+    if (id === 'lathe' || id === 'weld') s.m.fluid += LEDGER.fluid * dt;
+    if (m.rem <= 0) { u.hist.push({ st: id, cost: STATIONS[id].rate * m.total }); complete(s, id); }
+  }
+}
+
+export function step(s: Sim, dt = 0.1) {
+  if (s.over) return;
+  const before = s.t; s.t = Math.min(s.T, s.t + dt);
+  for (const o of s.orders) if (o.arr <= s.t && (o.arr > before || before === 0)) ev(s, o.rush ? 'rush' : 'order', `${o.rush ? 'Rush order' : 'New order'}: ${o.qty} × ${PARTS[o.part].name}`);
+  if (CONTRACTS[s.contract].breakdown) { const at = s.T * 0.45; if (before < at && s.t >= at) { s.st.lathe.downLeft = TIMES.down; ev(s, 'jam', 'Lathe breakdown, 12 s to repair', 'lathe'); } }
+  feed(s);
+  for (const u of [...s.units]) if (u.loc === 'move') {
+    u.rem -= dt; if (u.rem > 0) continue;
+    if (u.to !== 'dock') { u.loc = 'queue'; const q = s.st[u.to as StationId].q; if (u.reworked && u.to !== 'qc') q.unshift(u.id); else q.push(u.id); continue; }
+    s.units.splice(s.units.indexOf(u), 1);
+    const o = s.orders.find(o => o.id === u.order)!;
+    if (u.escaped) { s.m.escaped++; o.toRelease++; ev(s, 'escape', `Customer sent back a ${PARTS[u.part].name}: ${DEFECTS[u.defect!].name.toLowerCase()}`); continue; }
+    o.good++; s.m.shipped++; s.m.revenue += price(o); s.m.leadSum += s.t - u.born; s.m.vaSum += u.va;
+    const late = s.t > o.due; if (late) { o.late++; s.m.late++; s.m.penalty += price(o) * LEDGER.late; }
+    ev(s, late ? 'late' : 'ship', `${PARTS[u.part].name} shipped${late ? ' late' : ''}`, undefined, u.id);
+  }
+  for (const id of ['qc', 'weld', 'lathe', 'forge', 'cast'] as StationId[]) if (CONTRACTS[s.contract].bays.includes(id)) runStation(s, id, dt);
+  s.m.wipT += s.units.length * dt;
+  if (s.t >= s.T) s.over = true;
+}
+
+export interface Report {
+  ledger: [string, number][]; profit: number; lead: number | null; avgWip: number; th: number; little: number | null; pce: number | null; onTime: number; rty: number; takt: number;
+  stations: { id: StationId; fpy: number; oee: number; va: number; setup: number; rework: number; per: number; avgQ: number; maxQ: number; util: number }[];
+  bottleneck: StationId; suggest: keyof Tools; stars: boolean[]; wastes: { name: string; text: string }[]; insight: string; shipped: number; late: number; scrapped: number; demand: number;
+}
+export function report(s: Sim): Report {
+  const m = s.m, t = Math.max(s.t, 0.1), avgWip = m.wipT / t, th = m.shipped / t, lead = m.shipped ? m.leadSum / m.shipped : null, need = demand(s), tk = takt(s);
+  const holding = avgWip * LEDGER.holding * (t / 60);
+  const ledger: [string, number][] = [['Gross revenue', m.revenue], ['Late penalty', -m.penalty], ['Raw material', -m.material], ['Machine time', -m.machine], ['Rework', -m.rework], ['WIP holding', -holding], ['Coolant and gas', -m.fluid]];
+  const bays = CONTRACTS[s.contract].bays;
+  const stations = bays.map(id => {
+    const x = s.st[id], busy = x.va + x.rework, n = s.orders.reduce((k, o) => k + (PARTS[o.part].route.includes(id) ? o.qty : 0), 0);
+    const fpy = x.entered ? 1 - x.bad / x.entered : 1;
+    const avail = Math.max(0, 1 - (x.down + x.setup) / t), perf = Math.min(1, x.ideal / Math.max(0.1, t - x.down - x.setup));
+    return { id, fpy, oee: avail * perf * fpy, va: x.va, setup: x.setup, rework: x.rework, per: (busy + x.setup) / Math.max(1, n), avgQ: x.qT / t, maxQ: x.maxQ, util: (busy + x.setup + x.down) / t };
+  });
+  const bottleneck = stations.reduce((a, b) => (b.avgQ + b.util * 3 > a.avgQ + a.util * 3 ? b : a)).id;
+  const rty = stations.reduce((p, x) => p * x.fpy, 1);
+  const judged = s.orders.reduce((n, o) => n + (s.over || o.due < s.t ? o.qty : o.good), 0);
+  const onTime = judged ? (m.shipped - m.late) / judged : 0;
+  const profit = ledger.reduce((n, [, v]) => n + v, 0);
+  const wastes: { name: string; text: string }[] = [], w = (name: string, text: string) => wastes.push({ name, text });
+  const sum = (k: 'setup' | 'starved' | 'wait') => bays.reduce((n, id) => n + s.st[id][k], 0);
+  if (m.scrapped + m.reworked) w('Defects', `${m.scrapped} scrapped, ${m.reworked} reworked`);
+  if (sum('wait') > 15) w('Waiting', `Hands-on bays waited ${Math.round(sum('wait'))} s for you`);
+  if (avgWip > 5) w('Inventory', `${avgWip.toFixed(1)} parts on the floor cost $${Math.round(holding)}`);
+  if (sum('setup') > 15) w('Motion', `${m.changes} changeovers took ${Math.round(sum('setup'))} s`);
+  // Point at the tool that addresses the largest loss this shift actually had.
+  const setups = sum('setup'), loss: [keyof Tools, number][] = [['jidoka', s.tools.jidoka ? 0 : m.wasted * 1.5], ['smed', s.tools.smed ? 0 : setups * 0.9], ['kanban', s.tools.kanban ? 0 : Math.max(0, ...stations.map(x => x.maxQ - 2)) * 12]];
+  const [suggest, size] = loss.reduce((a, x) => (x[1] > a[1] ? x : a));
+  const insight = size > 0 && suggest === 'jidoka' ? `Hidden defects wasted ${m.wastedRuns} later machine ${m.wastedRuns > 1 ? 'runs' : 'run'} ($${Math.round(m.wasted)}). Jidoka catches them where they start.`
+    : size > 0 && suggest === 'smed' ? `Changeovers took ${Math.round(sum('setup'))} s. Release the same part back to back, or try SMED.`
+    : size > 0 && suggest === 'kanban' ? `Queues peaked at ${Math.max(...stations.map(x => x.maxQ))} parts. A Kanban cap keeps that work off the floor.`
+    : sum('wait') > 30 ? 'Hands-on bays spent a long time waiting. Put your repeat work on Auto-Run.'
+    : `${STATIONS[bottleneck].name} sets the pace. Never let it wait for work.`;
+  const target = CONTRACTS[s.contract].target * (s.T > 200 ? 2 : 1);
+  return { ledger, profit, lead, avgWip, th, little: th ? avgWip / th : null, pce: lead ? m.vaSum / m.shipped / lead : null, onTime, rty, takt: tk, stations, bottleneck, suggest, stars: [profit >= target, onTime >= 0.7, rty >= 0.8], wastes, insight, shipped: m.shipped, late: m.late, scrapped: m.scrapped, demand: need };
+}
