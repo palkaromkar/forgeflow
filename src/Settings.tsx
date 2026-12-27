@@ -1,0 +1,55 @@
+import { useEffect, useRef, useState } from 'react';
+import { FIELDS, IDS, PARTS, RULES, STATIONS, isChanged, type Config, type PartId, type Rule } from './engine.ts';
+import { PartIcon } from './Campus.tsx';
+
+export const RULE: Record<Rule, [string, string]> = {
+  fifo: ['First in, first out', 'Parts run in the order they arrive. Simple, but blind to due dates and changeovers.'],
+  edd: ['Earliest due date', 'The most urgent order goes first. Can add changeovers, and helps least when everything is already late.'],
+  short: ['Shortest job', 'The order with the fewest parts left goes first. Small orders get out fast, big ones wait.'],
+  setup: ['Same setup', 'Runs parts that fit the current tooling first. Fewest changeovers, but the odd part out can ship late.'],
+};
+export function RulePicker({ value, onPick }: { value: Rule | null; onPick: (r: Rule) => void }) {
+  return <div><div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Queue rule">{RULES.map(k => <button key={k} aria-pressed={value === k} onClick={() => onPick(k)} className="min-h-[44px] px-2 rounded-xl border-2 font-bold text-[14px] leading-tight cursor-pointer" style={{ borderColor: value === k ? '#1d6fe2' : '#d5dce6', background: value === k ? '#eff6ff' : '#fff' }}>{RULE[k][0]}</button>)}</div>
+    <p className="text-[14px] text-mute mt-1">{value ? RULE[value][1] : 'Bays use different rules.'}</p></div>;
+}
+
+/** One number. It applies as soon as it is valid, and an empty box goes back to the default. */
+function Num({ id, cfg, set }: { id: string; cfg: Config; set: (id: string, v: number | null) => void }) {
+  const f = FIELDS[id], now = f.get(), [text, setText] = useState<string | null>(null), diff = now !== f.def;
+  const v = text === null || !text.trim() ? NaN : Number(text), bad = text !== null && text.trim() !== '' && !(v >= f.min && v <= f.max);
+  return <span className="block"><input inputMode="decimal" value={text ?? String(now)} aria-label={`${f.label}, ${f.unit}`} aria-invalid={bad} title={`Default ${f.def}. Allowed ${f.min} to ${f.max}.`}
+    onFocus={e => { setText(String(cfg[id] ?? now)); const el = e.currentTarget; requestAnimationFrame(() => el.select()); }} onBlur={() => setText(null)}
+    onChange={e => { const t = e.target.value.replace(',', '.'), n = Number(t); setText(t); if (!t.trim()) set(id, null); else if (n >= f.min && n <= f.max) set(id, n === f.def ? null : n); }}
+    className="num w-full min-w-0 min-h-[44px] rounded-lg border-2 px-1.5 text-right font-bold" style={{ borderColor: bad ? '#dc2626' : diff ? '#1d6fe2' : '#d5dce6', background: diff ? '#eff6ff' : '#fff' }} />
+    {bad && <span className="block text-[13px] font-bold text-bad text-right">{f.min} to {f.max}</span>}</span>;
+}
+
+const GROUPS: [string, string, string[]][] = [
+  ['Changeovers and flow', '', ['setup.auto', 'setup.hands', 'pallet', 'cap']],
+  ['What the lean tools do', 'SMED is set from published CNC results. The other two are estimates.', ['smed', 'poka', 'tpm']],
+  ['Lathe upkeep', 'The tool starts making bad parts above 60% wear.', ['wear', 'dress', 'down']],
+  ['Money', '', ['late', 'holding', 'fluid']],
+];
+const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
+
+export default function Settings({ cfg, rule, onChange, onRule, onClose }: { cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onClose: () => void }) {
+  const top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  const set = (id: string, v: number | null) => { const n = { ...cfg }; if (v === null) delete n[id]; else n[id] = v; onChange(n); };
+  const num = (id: string) => <Num key={id} id={id} cfg={cfg} set={set} />, H = 'text-[19px] font-extrabold', th = 'text-[13px] font-bold text-mute text-right leading-tight', any = Object.keys(cfg).length > 0 || rule !== 'fifo';
+  const parts = (Object.keys(PARTS) as PartId[]).filter(p => p !== 'custom');
+  return <div className="absolute inset-0 overflow-y-auto grid justify-items-center items-start p-3" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}><div ref={top} tabIndex={-1} className="bg-white rounded-2xl shadow-xl w-full max-w-[980px] p-4 sm:p-6" style={{ outline: 'none' }}>
+    <h1 className="text-[32px] leading-tight font-extrabold tracking-tight">Settings</h1>
+    <p className="mt-1 max-w-[68ch]">Match the game to your own shop. Changed values turn blue, and clearing a box brings its default back. Profit targets adjust to your numbers, but stars only count with the defaults.</p>
+    <div className="grid md:grid-cols-2 gap-x-8 gap-y-7 mt-5 [&>*]:min-w-0">
+      <section><h2 className={H}>Queue rule</h2><p className="text-[14px] text-mute mb-2">What each bay works on next. You can change it for a single bay during the shift.</p><RulePicker value={rule} onPick={onRule} /></section>
+      {GROUPS.map(([name, note, ids]) => <section key={name}><h2 className={H}>{name}</h2>{note && <p className="text-[14px] text-mute">{note}</p>}<div className="grid gap-1.5 mt-2">{ids.map(id => <div key={id} className="grid grid-cols-[1fr_84px_46px] items-center gap-2 text-[15px] font-semibold"><span className="leading-tight">{FIELDS[id].label}</span>{num(id)}<span className="text-[14px] text-mute">{FIELDS[id].unit}</span></div>)}</div></section>)}
+      <section><h2 className={H}>Workbench windows</h2><p className="text-[14px] text-mute">The range to hit when you work a bay by hand.</p><div className="grid grid-cols-[1fr_76px_76px_34px] items-center gap-x-2 gap-y-1.5 mt-2 text-[15px] font-semibold"><span /><span className={th}>Lowest</span><span className={th}>Highest</span><span />{WINDOWS.map(([id, n]) => [<span key={id + 'n'} className="leading-tight">{n}</span>, num(`${id}.lo`), num(`${id}.hi`), <span key={id + 'u'} className="text-[14px] text-mute">{FIELDS[`${id}.lo`].unit}</span>])}</div></section>
+      <section className="md:col-span-2"><h2 className={H}>Bays</h2><p className="text-[14px] text-mute">Seconds per part, share of runs that go wrong on Auto-Run, and running cost. These are estimates, so your own figures are better.</p>
+        <div className="grid grid-cols-[minmax(62px,1.4fr)_repeat(4,minmax(0,1fr))] items-center gap-1.5 sm:gap-2 mt-2 text-[15px] font-semibold"><span /><span className={th}>Auto-Run, s</span><span className={th}>By hand, s</span><span className={th}>Defects, %</span><span className={th}>Cost, $/s</span>
+          {IDS.map(id => [<span key={id} className="text-[14px] sm:text-[15px]">{STATIONS[id].name}</span>, num(`${id}.auto`), ...(id === 'qc' ? [<span key="h" className="text-right text-mute">–</span>, <span key="f" className="text-right text-mute">–</span>] : [num(`${id}.hands`), num(`${id}.fail`)]), num(`${id}.rate`)])}</div></section>
+      <section className="md:col-span-2"><h2 className={H}>Parts</h2><p className="text-[14px] text-mute">Selling price and material for one part. The price of your own route follows from its bays.</p>
+        <div className="grid md:grid-cols-2 gap-x-8 gap-y-1.5 mt-2">{parts.map(p => <div key={p} className="grid grid-cols-[30px_1fr_80px_80px] items-end gap-2 text-[15px] font-semibold"><span className="self-center"><PartIcon part={p} size={30} /></span><span className="leading-tight self-center">{PARTS[p].name}</span><span><span className={`${th} block`}>Price, $</span>{num(`${p}.price`)}</span><span>{PARTS[p].kit ? null : <><span className={`${th} block`}>Material, $</span>{num(`${p}.material`)}</>}</span></div>)}</div></section>
+    </div>
+    <div className="sticky -bottom-3 mt-4 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 px-4 sm:px-6 pt-3 pb-6 flex gap-2 rounded-b-2xl bg-white border-t border-line"><button className="btn !min-h-[54px]" disabled={!any} onClick={() => { onChange({}); onRule('fifo'); }}>Reset all</button><button className="btn go flex-1 !min-h-[54px] text-[17px] shadow-lg" onClick={onClose}>{isChanged() ? 'Use these values' : 'Done'}</button></div>
+  </div></div>;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFECTS, PARTS, routeOf, POS_TOL, STATIONS, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
+import { DEFECTS, PARTS, routeOf, POS_TOL, STATIONS, TIMES, WIN, onItsWay, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
 import { PartIcon, PartShape, PART_COLOUR } from './Campus.tsx';
 import { beep } from './sound.ts';
 
@@ -74,14 +74,15 @@ function Lathe({ sim, unit, done }: Play) {
   </>;
 }
 
-/* ---------- Forging: strike between 1,100 and 1,230 °C ---------- */
+/* ---------- Forging: strike inside the window ---------- */
 function Forge({ unit, sim, done }: Play) {
+  const [lo, hi] = WIN.forge, cold = Math.min(850, lo - 40), deg = (n: number) => n.toLocaleString();
   const s = useRef({ t: 680, hit: false }).current, rate = (unit.stockBad ? 200 : 145);
   const strike = () => {
-    if (s.hit || (sim.tools.poka && s.t < 1100)) return; s.hit = true; beep('hit'); const t = Math.round(s.t), T = `${t.toLocaleString()} °C`;
-    if (t > 1230) done({ defect: 'burnt' }, `■ Overheated at ${T}. The grain has coarsened, so this billet is scrap.`, 'bad');
-    else if (t < 850) done({ defect: 'crack' }, `Struck at ${T}, far below the window. Cracks may be hiding inside.`, 'info');
-    else if (t < 1100) done({ flash: true }, `▲ Struck cold at ${T}. The dies didn't close fully, so the lathe has 4 s more to cut.`, 'warn');
+    if (s.hit || (sim.tools.poka && s.t < lo)) return; s.hit = true; beep('hit'); const t = Math.round(s.t), T = `${t.toLocaleString()} °C`;
+    if (t > hi) done({ defect: 'burnt' }, `■ Overheated at ${T}. The grain has coarsened, so this billet is scrap.`, 'bad');
+    else if (t < cold) done({ defect: 'crack' }, `Struck at ${T}, far below the window. Cracks may be hiding inside.`, 'info');
+    else if (t < lo) done({ flash: true }, `▲ Struck cold at ${T}. The dies didn't close fully, so the lathe has 4 s more to cut.`, 'warn');
     else done({ flash: false }, `● Clean strike at ${T}.`, 'ok');
   };
   const hold = useHold(strike); useLoop(dt => { if (!s.hit) { s.t += rate * dt; if (s.t > 1400) strike(); } });
@@ -90,20 +91,21 @@ function Forge({ unit, sim, done }: Play) {
     <Stage label="Forging press with a glowing billet"><rect x="150" y="176" width="340" height="26" rx="5" fill="#64748b" /><rect x="176" y="20" width="34" height="158" fill="#c6d0dc" /><rect x="430" y="20" width="34" height="158" fill="#c6d0dc" /><rect x="160" y="10" width="320" height="34" rx="6" fill="#ea8a4e" />
       <g style={{ transition: 'transform .12s ease-in', transform: s.hit ? 'translateY(38px)' : 'none' }}><rect x="298" y="40" width="44" height="40" fill="#94a3b8" /><rect x="256" y="74" width="128" height="30" rx="4" fill="#475569" /></g>
       <rect x="236" y="156" width="168" height="22" rx="4" fill="#475569" /><ellipse cx="320" cy="146" rx={90 + f * 40} ry={34 + f * 14} fill="#ea580c" opacity={0.08 + f * 0.2} />{s.hit ? <rect x="250" y="142" width="140" height="15" rx="6" fill={col} /> : <rect x="280" y="120" width="80" height="37" rx="7" fill={col} />}</Stage>
-    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k="Billet, strike at 1,100 to 1,230 °C" v={`${Math.round(s.t).toLocaleString()} °C`} good={s.t < 1100 ? null : s.t <= 1230} />{unit.stockBad && <p className="font-bold text-warn self-center">▲ Undersize billet. It heats fast.</p>}</div>
-    <div className="px-4 pt-2"><div className="relative h-7 rounded-full overflow-hidden bg-[#cbd5e1]"><i className="absolute inset-y-0 bg-[#fde68a]" style={{ left: `${pc(850)}%`, width: `${pc(1100) - pc(850)}%` }} /><i className="absolute inset-y-0 bg-[#fb923c]" style={{ left: `${pc(1100)}%`, width: `${pc(1230) - pc(1100)}%` }} /><i className="absolute inset-y-0 right-0 bg-[#fca5a5]" style={{ left: `${pc(1230)}%` }} /><b className="absolute inset-y-0 w-[5px] bg-ink" style={{ left: `${Math.min(99, pc(s.t))}%` }} /></div><div className="flex justify-between text-[13px] font-bold"><span className="text-mute">Too cold</span><span className="text-heat ml-[30%]">Strike</span><span className="text-bad">Too hot</span></div></div>
+    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Billet, strike at ${deg(lo)} to ${deg(hi)} °C`} v={`${Math.round(s.t).toLocaleString()} °C`} good={s.t < lo ? null : s.t <= hi} />{unit.stockBad && <p className="font-bold text-warn self-center">▲ Undersize billet. It heats fast.</p>}</div>
+    <div className="px-4 pt-2"><div className="relative h-7 rounded-full overflow-hidden bg-[#cbd5e1]"><i className="absolute inset-y-0 bg-[#fde68a]" style={{ left: `${pc(cold)}%`, width: `${pc(lo) - pc(cold)}%` }} /><i className="absolute inset-y-0 bg-[#fb923c]" style={{ left: `${pc(lo)}%`, width: `${pc(hi) - pc(lo)}%` }} /><i className="absolute inset-y-0 right-0 bg-[#fca5a5]" style={{ left: `${pc(hi)}%` }} /><b className="absolute inset-y-0 w-[5px] bg-ink" style={{ left: `${Math.min(99, pc(s.t))}%` }} /></div><div className="flex justify-between text-[13px] font-bold"><span className="text-mute">Too cold</span><span className="text-heat ml-[30%]">Strike</span><span className="text-bad">Too hot</span></div></div>
     <Row><HoldButton bind={hold.bind} colour="#c2410c">Press strike</HoldButton></Row></>;
 }
 
-/* ---------- Casting: pour at 680 to 750 °C with a steady, laminar flow ---------- */
+/* ---------- Casting: pour inside the window with a steady, laminar flow ---------- */
 function Cast({ unit, sim, done }: Play) {
-  const s = useRef({ t: 764, flow: 0, fill: 0, time: 0, rough: 0, over: false }).current, hold = useHold(), drop = unit.stockBad ? 10.5 : 8;
+  const [lo, hi] = WIN.cast;
+  const s = useRef({ t: hi + 14, flow: 0, fill: 0, time: 0, rough: 0, over: false }).current, hold = useHold(), drop = unit.stockBad ? 10.5 : 8;
   useLoop(dt => {
-    if (s.over) return; s.t -= drop * dt; s.flow = Math.max(0, Math.min(1, s.flow + (hold.on.current && !(sim.tools.poka && s.t > 750) ? 0.75 : -0.75) * dt));
-    if (s.flow > 0.02) { s.time += dt; s.fill = Math.min(1, s.fill + s.flow * 0.29 * dt); if (s.time > 0.8 && (s.flow < 0.4 || s.flow > 0.7 || s.t > 750)) s.rough += dt; }
-    if (s.fill >= 1 || s.t < 660) {
+    if (s.over) return; s.t -= drop * dt; s.flow = Math.max(0, Math.min(1, s.flow + (hold.on.current && !(sim.tools.poka && s.t > hi) ? 0.75 : -0.75) * dt));
+    if (s.flow > 0.02) { s.time += dt; s.fill = Math.min(1, s.fill + s.flow * 0.29 * dt); if (s.time > 0.8 && (s.flow < 0.4 || s.flow > 0.7 || s.t > hi)) s.rough += dt; }
+    if (s.fill >= 1 || s.t < lo - 20) {
       s.over = true; beep('hit'); const share = s.rough / Math.max(1, s.time);
-      if (s.t < 680) done({ defect: 'misrun' }, `■ At ${Math.round(s.t)} °C the metal was too cool to fill the mould.`, 'bad');
+      if (s.t < lo) done({ defect: 'misrun' }, `■ At ${Math.round(s.t)} °C the metal was too cool to fill the mould.`, 'bad');
       else { const bad = share > 0.28; done({ defect: bad ? 'porosity' : null }, sim.tools.jidoka ? (bad ? '◆ Porosity found at the source.' : '● Sound casting.') : `Mould full. ${Math.round(share * 100)}% of the pour was unsteady. ${bad ? 'Gas may be trapped inside.' : 'It looks sound.'}`, bad ? 'info' : 'ok'); }
     }
   });
@@ -111,29 +113,31 @@ function Cast({ unit, sim, done }: Play) {
   return <>
     <Stage label="Ladle pouring molten aluminium into a sand mould"><rect x="196" y="96" width="250" height="104" rx="8" fill="#b79c74" /><rect x="196" y="144" width="250" height="4" fill="#8f7750" /><path d="M306 96h30v26h66v56h-162v-56h66z" fill="#5f4a30" /><clipPath id="mould"><path d="M306 96h30v26h66v56h-162v-56h66z" /></clipPath><rect x="230" width="190" y={178 - 82 * s.fill} height="90" fill="#ffa726" clipPath="url(#mould)" />
       <g transform={`translate(270 44) rotate(${s.flow * 48} 44 0)`}><path d="M-46 -22h90l-14 56h-62z" fill="#64748b" /><path d="M-42 -14h82l-3 10h-76z" fill="#ff9a2e" /></g>{s.flow > 0.02 && !s.over && <rect x={321 - s.flow * 9} y="44" width={s.flow * 18} height={134 - 82 * s.fill} rx="4" fill="#ffb74d" />}{s.flow > 0.72 && <path className="arc" d="M300 92l-18 -14m60 14l20 -16m-50 8l-4 -20" stroke="#ff7a1a" strokeWidth="5" strokeLinecap="round" />}</Stage>
-    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k="Melt, pour at 680 to 750 °C" v={`${Math.round(s.t)} °C`} good={s.t <= 750 && s.t >= 680} /><Read k="Mould filled" v={`${Math.round(s.fill * 100)}%`} /><Read k="Flow" v={s.flow < 0.02 ? 'Closed' : ok ? 'Laminar' : s.flow > 0.7 ? 'Splashing' : 'Too slow'} good={s.flow < 0.02 ? null : ok} />{unit.stockBad && <p className="font-bold text-warn self-center">▲ Cold melt. It cools fast.</p>}</div>
+    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Melt, pour at ${lo} to ${hi} °C`} v={`${Math.round(s.t)} °C`} good={s.t <= hi && s.t >= lo} /><Read k="Mould filled" v={`${Math.round(s.fill * 100)}%`} /><Read k="Flow" v={s.flow < 0.02 ? 'Closed' : ok ? 'Laminar' : s.flow > 0.7 ? 'Splashing' : 'Too slow'} good={s.flow < 0.02 ? null : ok} />{unit.stockBad && <p className="font-bold text-warn self-center">▲ Cold melt. It cools fast.</p>}</div>
     <div className="px-4 pt-2"><Gauge v={s.flow} a={0.4} b={0.7} colour="#fb923c" /></div><Row><HoldButton bind={hold.bind} colour="#c2410c">Hold to tilt</HoldButton></Row></>;
 }
 const Gauge = ({ v, a, b, colour, text = ['Slow', 'Tap or hold to keep the marker in the band', 'Fast'] }: { v: number; a: number; b: number; colour: string; text?: string[] }) => <><div className="relative h-7 rounded-full overflow-hidden bg-[#e2e8f0]"><i className="absolute inset-y-0" style={{ left: `${a * 100}%`, width: `${(b - a) * 100}%`, background: colour }} /><b className="absolute inset-y-0 w-[5px] bg-ink" style={{ left: `${Math.min(99, v * 100)}%` }} /></div><div className="flex justify-between text-[13px] font-bold text-mute">{text.map(t => <span key={t}>{t}</span>)}</div></>;
 
-/* ---------- Welding: hold 14 to 19 IPM along the seam ---------- */
+/* ---------- Welding: hold the travel speed along the seam ---------- */
 function Weld({ unit, sim, done }: Play) {
+  const [lo, hi] = WIN.weld;
   const s = useRef({ v: 0, x: 0, time: 0, bad: 0, bead: [] as number[], over: false, started: false }).current, hold = useHold(() => { s.started = true; });
   useLoop(dt => {
     if (s.over || !s.started) return; s.v = Math.max(3, Math.min(30, s.v + (hold.on.current ? 15 : -13) * dt)); s.x += s.v * 0.0105 * dt; s.time += dt;
-    if (s.time > 1.2 && (s.v < (sim.tools.poka ? 12 : 14) || s.v > (sim.tools.poka ? 21 : 19))) s.bad += dt; if (s.x * 60 > s.bead.length) s.bead.push(s.v);
+    if (s.time > 1.2 && (s.v < (sim.tools.poka ? lo - 2 : lo) || s.v > (sim.tools.poka ? hi + 2 : hi))) s.bad += dt; if (s.x * 60 > s.bead.length) s.bead.push(s.v);
     if (s.x >= 1) { s.over = true; const share = s.bad / s.time, bad = share > 0.32; done({ defect: bad ? 'fusion' : null }, sim.tools.jidoka ? (bad ? '◆ Lack of fusion found at the source.' : '● Full fusion.') : `Seam closed. ${Math.round(share * 100)}% was outside the speed window. ${bad ? 'The root may not have fused.' : 'It looks solid.'}`, bad ? 'info' : 'ok'); }
   });
   const X = 70 + s.x * 500;
   return <>
-    <Stage label="Welding torch moving along a seam"><path d="M40 100L600 100 600 60 40 60z" fill="#b8c4d2" /><path d="M40 104L600 104 600 176 40 176z" fill="#9aa9bb" /><line x1="70" x2="570" y1="102" y2="102" stroke="#334155" strokeWidth="3" strokeDasharray="8 6" />{s.bead.map((v, i) => <ellipse key={i} cx={70 + (i / 60) * 500} cy="102" rx="6.5" ry={v < 14 ? 15 : v > 19 ? 5 : 10} fill={v >= 14 && v <= 19 ? '#64748b' : '#8a6a5a'} stroke="#475569" />)}
+    <Stage label="Welding torch moving along a seam"><path d="M40 100L600 100 600 60 40 60z" fill="#b8c4d2" /><path d="M40 104L600 104 600 176 40 176z" fill="#9aa9bb" /><line x1="70" x2="570" y1="102" y2="102" stroke="#334155" strokeWidth="3" strokeDasharray="8 6" />{s.bead.map((v, i) => <ellipse key={i} cx={70 + (i / 60) * 500} cy="102" rx="6.5" ry={v < lo ? 15 : v > hi ? 5 : 10} fill={v >= lo && v <= hi ? '#64748b' : '#8a6a5a'} stroke="#475569" />)}
       {s.started && !s.over && <g className="arc"><circle cx={X} cy="102" r="32" fill="#a78bfa" opacity=".45" /><circle cx={X} cy="102" r="10" fill="#fff" /></g>}<path d={`M${X + 4} 94l30 -44 16 11 -34 42z`} fill="#334155" /><path d={`M${X + 42} 54Q${X + 80} 6 ${X + 150} -6`} stroke="#7c3aed" strokeWidth="9" fill="none" /></Stage>
-    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k="Travel speed, hold 14 to 19 IPM" v={`${s.v.toFixed(1)} IPM`} good={s.started ? s.v >= 14 && s.v <= 19 : null} /><Read k="Shielding gas" v="26 CFH" /><Read k="Seam" v={`${Math.min(100, Math.round(s.x * 100))}%`} /></div>
-    <div className="px-4 pt-2"><Gauge v={s.v / 30} a={14 / 30} b={19 / 30} colour="#a78bfa" /></div><Row><HoldButton bind={hold.bind} colour="#6d28d9">Hold to speed up</HoldButton></Row></>;
+    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Travel speed, hold ${lo} to ${hi} IPM`} v={`${s.v.toFixed(1)} IPM`} good={s.started ? s.v >= lo && s.v <= hi : null} /><Read k="Shielding gas" v="26 CFH" /><Read k="Seam" v={`${Math.min(100, Math.round(s.x * 100))}%`} /></div>
+    <div className="px-4 pt-2"><Gauge v={s.v / 30} a={lo / 30} b={hi / 30} colour="#a78bfa" /></div><Row><HoldButton bind={hold.bind} colour="#6d28d9">Hold to speed up</HoldButton></Row></>;
 }
 
 /* ---------- VMC: probe the work zero, then hold chip load through the pocket ---------- */
 function Mill({ unit, sim, done }: Play) {
+  const [lo, hi] = WIN.mill;
   const s = useRef({ t: 0, zero: null as number | null, cut: false, f: 0, x: 0, time: 0, bad: 0, over: false }).current, amp = unit.stockBad ? 0.5 : 0.36;
   const off = () => Math.sin(s.t * 2.1) * amp;
   const touch = () => { if (s.zero !== null || s.over) return; s.zero = Math.abs(off()); if (sim.tools.poka) s.zero = Math.min(s.zero, 0.06); beep(s.zero <= POS_TOL ? 'ok' : 'bad'); };
@@ -141,7 +145,7 @@ function Mill({ unit, sim, done }: Play) {
   useLoop(dt => {
     if (s.over) return; if (s.zero === null) { s.t += dt; return; } if (!s.cut) return;
     s.f = Math.max(0.02, Math.min(0.2, s.f + (hold.on.current ? 0.1 : -0.09) * dt)); s.x += s.f * 1.75 * dt; s.time += dt;
-    if (s.time > 1 && (s.f < 0.08 || s.f > 0.13)) s.bad += dt;
+    if (s.time > 1 && (s.f < lo || s.f > hi)) s.bad += dt;
     if (s.x < 1) return; s.over = true;
     const share = s.bad / s.time, rough = share > 0.3, out = s.zero! > POS_TOL, ra = rough ? 5.2 : 2.2;
     done({ pos: s.zero!, ra, defect: out ? 'offset' : rough ? 'chatter' : null }, out ? `■ Holes are ${s.zero!.toFixed(2)} mm out of position. The zero was off.` : rough ? `▲ Chatter marks, Ra ${ra}. ${Math.round(share * 100)}% of the cut was outside the feed window.` : `● Holes within ${s.zero!.toFixed(2)} mm, Ra ${ra}.`, out ? 'bad' : rough ? 'warn' : 'ok');
@@ -153,19 +157,20 @@ function Mill({ unit, sim, done }: Play) {
       {s.zero === null ? <><path d="M250 18v170" stroke="#4ade80" strokeWidth="3" /><path d={`M${X} 8v112`} stroke="#fde68a" strokeWidth="5" /><circle cx={X} cy="124" r="8" fill="#ef4444" /></> : <>
         {s.cut && <path d={['M247 69', k > 0 ? `h${W}` : `h${tx}`, k > 1 ? `v${H}` : k === 1 ? `v${ty}` : '', k > 2 ? `h-${W}` : k === 2 ? `h-${q * W}` : '', k === 3 ? `v-${q * H}` : ''].join('')} fill="none" stroke="#0b1f2b" strokeWidth="22" strokeLinejoin="round" strokeLinecap="round" />}
         <g transform={`translate(${247 + (s.cut ? tx : 0)} ${69 + (s.cut ? ty : 0)})`}><circle r="17" fill="#e2e8f0" stroke="#475569" strokeWidth="3" /><path d="M-11 0h22M0 -11v22" stroke="#475569" strokeWidth="5" transform={`rotate(${s.time * 900})`} />{s.cut && !s.over && <path className="arc" d="M16 -12l16 -10m-14 20l20 6m-52 -18l-14 -10" stroke="#7dd3fc" strokeWidth="4" strokeLinecap="round" />}</g></>}</Stage>
-    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Work zero, within ${POS_TOL.toFixed(2)} mm`} v={s.zero === null ? 'Not set' : `${s.zero.toFixed(3)} mm`} good={s.zero === null ? null : good} /><Read k="Chip load, 0.08 to 0.13 mm" v={`${s.f.toFixed(3)} mm`} good={s.cut ? s.f >= 0.08 && s.f <= 0.13 : null} /><Read k="Pocket" v={`${Math.min(100, Math.round(s.x * 100))}%`} /></div>
-    {s.cut ? <div className="px-4 pt-2"><Gauge v={s.f / 0.2} a={0.4} b={0.65} colour="#5eead4" /></div> : <p className="px-4 pt-2 font-semibold">{s.zero === null ? 'Touch off when the probe lines up with the green edge.' : good ? 'Zero is good. Start the cycle, then hold to raise the feed.' : 'That zero is off. Probe again, or every hole will be in the wrong place.'}</p>}
+    <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Work zero, within ${POS_TOL.toFixed(2)} mm`} v={s.zero === null ? 'Not set' : `${s.zero.toFixed(3)} mm`} good={s.zero === null ? null : good} /><Read k={`Chip load, ${lo.toFixed(2)} to ${hi.toFixed(2)} mm`} v={`${s.f.toFixed(3)} mm`} good={s.cut ? s.f >= lo && s.f <= hi : null} /><Read k="Pocket" v={`${Math.min(100, Math.round(s.x * 100))}%`} /></div>
+    {s.cut ? <div className="px-4 pt-2"><Gauge v={s.f / 0.2} a={lo / 0.2} b={hi / 0.2} colour="#5eead4" /></div> : <p className="px-4 pt-2 font-semibold">{s.zero === null ? 'Touch off when the probe lines up with the green edge.' : good ? 'Zero is good. Start the cycle, then hold to raise the feed.' : 'That zero is off. Probe again, or every hole will be in the wrong place.'}</p>}
     <Row>{s.zero === null ? <HoldButton bind={hold.bind} colour="#0f766e">Touch off</HoldButton> : !s.cut ? <><button className="btn !min-h-[56px] flex-1" onClick={() => { s.zero = null; }}>Probe again</button><button className="btn go !min-h-[56px] flex-1" onClick={() => { s.cut = true; }}>Start cycle</button></> : <HoldButton bind={hold.bind} colour="#0f766e">Hold to raise feed</HoldButton>}</Row></>;
 }
 
 /* ---------- Assembly: press the bearing onto the shaft, then close the housing and tighten the cover in a cross pattern ---------- */
-const BOLTS = [[372, 52], [566, 52], [566, 158], [372, 158]], KN = [14, 20];
+const BOLTS = [[372, 52], [566, 52], [566, 158], [372, 158]];
 function Assemble({ sim, done }: Play) {
+  const KN = WIN.asm;
   const s = useRef({ f: 0, peak: null as number | null, held: false, order: [] as number[], over: false, slip: false }).current, poka = sim.tools.poka;
   const hold = useHold();
   useLoop(dt => {
     if (s.peak !== null || s.over) return;
-    if (hold.on.current) { s.held = true; s.f = Math.min(poka ? KN[1] - 1 : 30, s.f + (s.f < 10 ? 11 : 8) * dt); if (s.f >= 30) hold.on.current = false; }
+    if (hold.on.current) { s.held = true; s.f = Math.min(poka ? KN[1] - 1 : 30, s.f + (s.f < KN[0] - 4 ? 11 : 8) * dt); if (s.f >= 30) hold.on.current = false; }
     else if (s.held && s.f > 3) { s.peak = s.f; beep(s.f >= KN[0] && s.f <= KN[1] ? 'ok' : 'bad'); }
   });
   const seated = s.peak !== null && s.peak >= KN[0] && s.peak <= KN[1], cross = s.order.length > 0 ? (s.order[0] + 2) % 4 : -1;
@@ -176,7 +181,7 @@ function Assemble({ sim, done }: Play) {
     s.over = true; const good = seated && !s.slip;
     done({ defect: good ? null : 'misfit' }, good ? `● Bearing seated at ${s.peak!.toFixed(1)} kN, cover down evenly.` : !seated ? `▲ Bearing ${s.peak! < KN[0] ? 'not fully seated' : 'pressed too hard'} at ${s.peak!.toFixed(1)} kN. It will need rework.` : '▲ Cover went down crooked. Tighten opposite bolts in turn.', good ? 'ok' : 'warn');
   };
-  const drop = Math.min(1, s.f / 17) * 62;
+  const drop = Math.min(1, s.f / ((KN[0] + KN[1]) / 2)) * 62;
   return <>
     <Stage label="Pressing a bearing onto the shaft, and the gearbox cover seen from above"><rect width="640" height="210" fill="#eef2f7" /><rect x="40" y="184" width="240" height="26" fill="#475569" />
       <rect x="112" y="150" width="96" height="34" fill="#94a3b8" /><path d="M146 60h28v52h16v42h-60v-42h16z" fill="#db2777" /><path d="M146 60h6v52h-6z" fill="#fff" opacity=".3" />
@@ -225,6 +230,6 @@ export default function Bench({ sim, id, clock, onSubmit, onNext, onClose, onAut
         : <div className="px-6 py-14 text-center bg-[#f4f6f9]"><p className="text-lg font-bold">{sim.over ? 'The shift has ended.' : m.downLeft > 0 ? `Broken down. ${Math.ceil(m.downLeft)} s to repair.` : m.phase === 'run' ? `Machine running, ${Math.ceil(m.rem)} s left.` : m.phase === 'dress' ? 'Fitting a new tool.' : m.phase === 'blocked' ? 'The finished pallet is blocked: the next bay is full.' : next ? (id === 'asm' ? 'A housing and a shaft are on their way.' : 'A part is on its way.') : upstream ? 'Parts are waiting at an earlier hands-on bay.' : id === 'asm' && m.q.length ? 'Assembly needs one housing and one shaft.' : 'No parts here yet.'}</p>
           <p className="text-mute mt-1">{next ? (ff ? 'Fast-forwarding to it.' : 'The clock is running.') : upstream ? 'Go back and work that bay, or set it to Auto-Run.' : `Go back and release an order that uses ${STATIONS[id].name}.`}</p></div>}
       {res && <div role="status" className="flex flex-wrap items-center gap-3 px-4 py-3 font-bold" style={{ background: TONE[res.tone][0], color: TONE[res.tone][1] }}><span className="flex-1 basis-[240px]">{res.note}{res.sec > 0 && <span className="num font-medium"> +{Math.round(res.sec)} s on the clock.</span>}</span>{next && <button className="btn go" autoFocus onClick={() => { setRes(null); onNext(); }}>Next part</button>}<button className="btn" onClick={onClose}>Campus</button></div>}
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-[14px] text-mute"><span className="flex-1 basis-[260px]">{id === 'lathe' ? 'A CNC program' : 'Auto-Run'} is faster on repeat work, but changeovers take 4 s longer{id === 'asm' ? ' and it leaves some bearings unseated' : ' and it misses bad stock'}.</span><button className="btn" onClick={onAuto}>{id === 'lathe' ? 'Run on CNC' : 'Set to Auto-Run'}</button></div>
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-[14px] text-mute"><span className="flex-1 basis-[260px]">{id === 'lathe' ? 'A CNC program' : 'Auto-Run'} takes {STATIONS[id].auto} s a part and {TIMES.setupAuto} s a changeover, against {STATIONS[id].hands} s and {TIMES.setupHands} s by hand,{id === 'asm' ? ' and it leaves some bearings unseated' : ' and it misses bad stock'}.</span><button className="btn" onClick={onAuto}>{id === 'lathe' ? 'Run on CNC' : 'Set to Auto-Run'}</button></div>
     </div></div>;
 }

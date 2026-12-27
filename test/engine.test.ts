@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS } from '../src/engine.ts';
+import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
 const all = { flow: true, kanban: true, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
 
@@ -94,4 +94,36 @@ test('every custom route runs, ships and stays solvent with good tools', () => {
 });
 test('casting and forging always go first', () => {
   assert.deepEqual(addBay(['lathe', 'mill'], 'forge'), ['forge', 'lathe', 'mill']); assert.deepEqual(addBay(['forge', 'lathe'], 'cast'), ['cast', 'lathe']); assert.deepEqual(addBay(['lathe'], 'lathe'), ['lathe']);
+});
+test('each queue rule picks the right part, and the player can overrule it', () => {
+  for (const rules of RULES) for (let seed = 1; seed < 15; seed++) run({ contract: 4, seed, rules, tools: { flow: true } }, s => {
+    const id = 'lathe', q = queueOf(s, id), m = s.st[id], u = q.map(i => s.units.find(u => u.id === i)!), o = (x: any) => s.orders.find(o => o.id === x.order)!;
+    assert.deepEqual([...q].sort(), [...m.q].sort());
+    if (q.length < 2 || u.some(x => x.reworked)) return;
+    if (rules === 'fifo') assert.deepEqual(q, m.q);
+    if (rules === 'edd') assert.equal(o(u[0]).due, Math.min(...u.map(x => o(x).due)));
+    if (rules === 'short') assert.equal(o(u[0]).qty - o(u[0]).good, Math.min(...u.map(x => o(x).qty - o(x).good)));
+    if (rules === 'setup' && u.some(x => x.part === m.last)) assert.equal(u[0].part, m.last);
+  });
+  for (const rules of RULES) { const s = createSim({ contract: 1, seed: 2, rules, modes: { lathe: 'hands' } }); while (s.st.lathe.q.length < 3 && !s.over) { s.orders.forEach(o => release(s, o.id)); step(s); } const pick = queueOf(s, 'lathe').at(-1)!; doNext(s, 'lathe', pick); assert.equal(queueOf(s, 'lathe')[0], pick); }
+});
+test('every queue rule keeps the books straight, and same setup means fewer changeovers', () => {
+  const n: Record<string, number> = {};
+  for (let contract = 0; contract < CONTRACTS.length; contract++) for (const rules of RULES) for (let seed = 1; seed < 12; seed++) for (const tools of [{}, all]) {
+    const s = run({ contract, seed, rules, tools }); n[rules] = (n[rules] ?? 0) + s.m.changes;
+    assert.equal(s.m.released - s.m.joined, s.m.shipped + s.m.scrapped + s.units.length);
+  }
+  assert.ok(RULES.every(r => n.setup <= n[r]), JSON.stringify(n));
+});
+test('settings change the shift, move the targets and go back to the defaults', () => {
+  const before = JSON.stringify([STATIONS, PARTS, WIN]), shift = run({ contract: 3, seed: 5 }), targets = CONTRACTS.map((_, i) => targetOf(i));
+  configure({ 'flange.price': 400, 'cast.auto': 14, 'cast.fail': 0, late: 50, 'forge.lo': 1290, 'forge.hi': 1000, 'lathe.auto': 9999 });
+  assert.ok(isChanged()); assert.equal(PARTS.flange.price, 400); assert.equal(LEDGER.late, 0.5); assert.equal(STATIONS.lathe.auto, FIELDS['lathe.auto'].max); assert.ok(WIN.forge[1] >= WIN.forge[0] + 60);
+  configure({ 'flange.price': 400 }); assert.equal(STATIONS.lathe.auto, 10); assert.ok(targetOf(3) > targets[3]); assert.equal(targetOf(0), targets[0]);
+  configure({ cap: 3 }); assert.ok(!isChanged()); assert.equal(createSim({ contract: 0 }).cap, 3);
+  configure({}); assert.equal(JSON.stringify([STATIONS, PARTS, WIN]), before); assert.deepEqual(CONTRACTS.map((_, i) => targetOf(i)), targets); assert.deepEqual(run({ contract: 3, seed: 5 }), shift);
+});
+test('extreme settings never break a shift', () => {
+  for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }
+  configure({}); assert.equal(compareRules(run({ contract: 1, seed: 3 })).length, 4);
 });

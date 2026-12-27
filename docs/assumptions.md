@@ -26,5 +26,7 @@ What the game assumes, what sources say, and what changed. Checked December 2026
 ## Simplifications to know about
 
 - **Gear shaft:** real ones also need [teeth cut, heat treatment and grinding](https://www.wikipedia.org/wiki/Gear_manufacturing). The game stops at turning.
-- **Queue order:** bays work first in, first out. Real job shops choose, and the choice matters: grouping by setup saves changeovers but can hurt due dates ([trade-off](https://akturk.bilkent.edu.tr/ie573/lot1.pdf)).
+- **Queue order:** four rules: first in, earliest due date, shortest job, same setup. Grouping by setup saves changeovers but can hurt due dates ([trade-off](https://akturk.bilkent.edu.tr/ie573/lot1.pdf)), and the game shows the same. Parts take a bay about the same time here, so "shortest job" means the order with the fewest parts left.
 - **Estimates:** cycle times, changeover length, prices, the 30% late penalty, holding cost, breakdown timing, and the effect of poka-yoke and TPM.
+
+Every number above can be changed on the Settings page, apart from the 4 s cold-strike penalty, defect types and travel speeds.
