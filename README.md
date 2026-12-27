@@ -37,7 +37,7 @@ QC is automatic: it inspects every part and sorts it to the truck, rework or scr
 ## Lean tools
 One-piece flow, Kanban, Jidoka, SMED, poka-yoke, TPM, cell layout and heijunka. Round 2 allows two, round 3 allows four. The debrief ranks them by replaying the same shift on Auto-Run with each tool added.
 
-Bays follow a queue rule (first in, earliest due date, shortest job or same setup), set for the shop and changeable per bay. The debrief replays the shift under each one.
+Bays follow a queue rule (first in, earliest due date, premium then due date, shortest job or same setup), set for the shop and changeable per bay. The debrief replays the shift under each one.
 
 The Settings page changes cycle times, defect rates, costs, prices and workbench windows. Defaults live in `src/engine.ts`; `FIELDS` lists what can change and within which limits. Profit targets rescale, and stars only count with the defaults.
 

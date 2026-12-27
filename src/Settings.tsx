@@ -5,6 +5,7 @@ import { PartIcon } from './Campus.tsx';
 export const RULE: Record<Rule, [string, string]> = {
   fifo: ['First in, first out', 'Parts run in the order they arrive. Simple, but blind to due dates and changeovers.'],
   edd: ['Earliest due date', 'The most urgent order goes first. Can add changeovers, and helps least when everything is already late.'],
+  prio: ['Premium, then due date', 'Rush orders that pay extra go first, then the most urgent. The usual choice at the job shop we asked.'],
   short: ['Shortest job', 'The order with the least work left at this bay goes first. Small, simple orders get out fast, big ones wait.'],
   setup: ['Same setup', 'Runs parts that fit the current tooling first. Fewest changeovers, but the odd part out can ship late.'],
 };
@@ -25,10 +26,10 @@ function Num({ id, cfg, set }: { id: string; cfg: Config; set: (id: string, v: n
 }
 
 const GROUPS: [string, string, string[]][] = [
-  ['Changeovers and flow', '', ['setup.auto', 'setup.hands', 'pallet', 'cap']],
+  ['Changeovers and flow', 'Changeovers are for a typical part. Simple parts take less, complex ones more.', ['setup.auto', 'setup.hands', 'pallet', 'cap']],
   ['What the lean tools do', 'SMED is set from published CNC results. The other two are estimates.', ['smed', 'poka', 'tpm']],
   ['Lathe upkeep and raw stock', 'The tool starts making bad parts above 60% wear.', ['wear', 'dress', 'down', 'stock']],
-  ['Money', '', ['late', 'holding', 'fluid']],
+  ['Money', '', ['late', 'premium', 'holding', 'fluid']],
 ];
 const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
 

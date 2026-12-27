@@ -37,7 +37,7 @@ export default function Vsm({ sim, r }: { sim: Sim; r: Report }) {
         <path d={`M${LEFT + 42} 74v104`} stroke={INK} strokeWidth="2" markerEnd="url(#tip)" /><Truck x={LEFT + 42} y={122} />
         <path d={`M${ends + 4} 236H${mid}V122`} fill="none" stroke={INK} strokeWidth="2" markerEnd="url(#tip)" /><Truck x={mid} y={180} />
         {/* Material flow */}
-        {route.map((id, i) => { const x = LEFT + i * PITCH, b = x + GAP, q = st(id), m = sim.st[id], qc = id === 'qc', rows = [['C/T', n ? sec(work(i)) : '–'], ['C/O', qc ? 'None' : sec(setupOf(sim, m.mode))], ['Uptime', `${Math.round((1 - m.down / Math.max(1, sim.t)) * 100)}%`], qc ? ['Rejects', `${sim.qc.rework + sim.qc.scrap}`] : ['FPY', `${Math.round(q.fpy * 100)}%`]];
+        {route.map((id, i) => { const x = LEFT + i * PITCH, b = x + GAP, q = st(id), m = sim.st[id], qc = id === 'qc', rows = [['C/T', n ? sec(work(i)) : '–'], ['C/O', qc ? 'None' : sec(setupOf(sim, m.mode, id === 'asm' ? part : flow.from))], ['Uptime', `${Math.round((1 - m.down / Math.max(1, sim.t)) * 100)}%`], qc ? ['Rejects', `${sim.qc.rework + sim.qc.scrap}`] : ['FPY', `${Math.round(q.fpy * 100)}%`]];
           const burst: [string, string] | null = qc ? null : id === slowest && m.setup > 15 ? ['Changeover', `${Math.round(m.setup)} s lost`] : q.fpy < 0.9 ? ['Defects', `${m.bad} made here`] : null;
           return <g key={id}><Triangle x={x + GAP / 2 - 6} y={188} n={stock(i)} />{sim.tools.kanban ? <Fifo x={x + 6} y={282} w={GAP - 14} max={capOf(sim, id) / (id === 'asm' ? 2 : 1)} /> : <Push x={x + 6} y={282} w={GAP - 14} />}
             {i === worst && wait(i) > 10 && <Burst x={x + GAP / 2} y={366} w={49} a="Longest" b={`wait ${sec(wait(i))}`} />}

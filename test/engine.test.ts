@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, cycleFor, WORK } from '../src/engine.ts';
+import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, cycleFor, WORK, setupFor } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
 const all = { flow: true, kanban: true, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
 
@@ -101,6 +101,7 @@ test('each queue rule picks the right part, and the player can overrule it', () 
     assert.deepEqual([...q].sort(), [...m.q].sort());
     if (q.length < 2 || u.some(x => x.reworked)) return;
     if (rules === 'fifo') assert.deepEqual(q, m.q);
+    if (rules === 'prio') assert.equal(o(u[0]).rush, u.some(x => o(x).rush));
     if (rules === 'edd') assert.equal(o(u[0]).due, Math.min(...u.map(x => o(x).due)));
     if (rules === 'short') { const w = (x: any) => (o(x).qty - o(x).good) * cycleFor(id, 'auto', x.part); assert.ok(w(u[0]) < Math.min(...u.map(w)) + 1e-2); };
     if (rules === 'setup' && u.some(x => x.part === m.last)) assert.equal(u[0].part, m.last);
@@ -132,11 +133,18 @@ test('simple parts are quicker than complex ones, in the shift and in your own r
 test('OEE is availability times performance times quality and never tops 100%', () => {
   for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) for (const x of report(run({ contract, seed: 6, tools })).stations) { assert.ok(Math.abs(x.oee - x.avail * x.perf * x.fpy) < 1e-9); assert.ok([x.avail, x.perf, x.fpy].every(v => v >= 0 && v <= 1)); }
 });
+test('changeovers grow with the part, from quick for a bushing to long for a complex part', () => {
+  assert.equal(setupFor('auto', 'shaft'), 8); assert.ok(setupFor('auto', 'bushing') < 8 && setupFor('auto', 'valve') > 8);
+  setCustom({ name: 'x', route: ['lathe'], demand: 'low', work: 'complex' }); assert.ok(setupFor('auto', 'custom') > 4 * setupFor('auto', 'bushing')); setCustom(DEFAULT_CUSTOM);
+});
+test('OEE only counts the time a machine had work', () => {
+  for (let contract = 0; contract < CONTRACTS.length; contract++) { const s = run({ contract, seed: 4 }); for (const x of report(s).stations) assert.ok(Math.abs(x.loaded - (1 - s.st[x.id].starved / s.t)) < 1e-6 && x.loaded <= 1); }
+});
 test('the real shop setting scraps about 5%', () => {
   configure(REAL_SHOP); let scrap = 0, done = 0; for (let contract = 0; contract < 8; contract++) for (let seed = 1; seed < 40; seed++) { const s = run({ contract, seed }); scrap += s.m.scrapped; done += s.m.scrapped + s.m.shipped; }
   configure({}); const share = scrap / done; assert.ok(share > 0.04 && share < 0.06, `${share}`);
 });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }
-  configure({}); assert.equal(compareRules(run({ contract: 1, seed: 3 })).length, 4);
+  configure({}); assert.equal(compareRules(run({ contract: 1, seed: 3 })).length, 5);
 });
