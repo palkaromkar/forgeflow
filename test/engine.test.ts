@@ -177,7 +177,10 @@ test('the forecast has no bad luck, and levelling the week beats starting it all
 test('saves: junk starts fresh, old saves keep their stars, and a new save comes back whole', () => {
   for (const t of [null, '', '{', '[]', '{"v":9}']) assert.deepEqual(restore(t), fresh);
   const old = restore(JSON.stringify({ v: 1, best: { 0: { profit: 900, stars: 3 } }, screen: 'play', sim: { st: { asm: {} }, m: {} } })); assert.equal(old.best[0].stars, 3); assert.equal(old.sim, null); assert.equal(old.screen, 'setup');
-  const now = JSON.stringify({ ...fresh, contract: WEEK, screen: 'play', plan: suggestPlan(WEEK), sim: run({ contract: WEEK }) }); assert.equal(JSON.stringify(restore(now)), now);
+  const mid = createSim({ contract: WEEK }); for (let i = 0; i < 40; i++) step(mid);
+  // A new launch opens on the contracts. A running shift is kept for resuming, a finished one is not.
+  const now = restore(JSON.stringify({ ...fresh, contract: WEEK, screen: 'play', plan: suggestPlan(WEEK), sim: mid })); assert.equal(now.screen, 'setup'); assert.deepEqual(now.sim, JSON.parse(JSON.stringify(mid)));
+  const over = restore(JSON.stringify({ ...fresh, screen: 'debrief', sim: run({ contract: 0 }) })); assert.equal(over.screen, 'setup'); assert.equal(over.sim, null);
 });
 test('only the platform file touches the device, and nothing loads from the network', () => {
   for (const f of readdirSync(new URL('../src', import.meta.url))) { const t = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'); if (f !== 'platform.ts') assert.ok(!/localStorage|navigator\.|visibilitychange/.test(t), f); assert.ok(!/https?:\/\//.test(t), f); }
@@ -212,6 +215,12 @@ test('Easy pays: no contract loses money on Auto-Run, and most shifts reach the 
   assert.equal(run({ contract: 7, easy: true }).events.some(e => e.kind === 'jam'), false);
   assert.equal(createSim({ contract: WEEK, easy: true }).easy, undefined); assert.ok(!CONTRACT_ORDER.includes(WEEK));
   assert.equal(rankTools(run({ contract: 7, seed: 3, easy: true })).every(x => Number.isFinite(x.gain)), true);
+});
+test('Assembly is judged per gearbox and by what it waited for', () => {
+  const s = run({ contract: 7, easy: true }), x = report(s).stations.find(y => y.id === 'asm')!, w = s.m.short!;
+  assert.equal(x.per, (s.st.asm.va + s.st.asm.rework + s.st.asm.setup) / 7);
+  assert.ok(w.housing + w.shaft + w.both > 0 && w.housing + w.shaft + w.both <= s.st.asm.starved + 1e-6);
+  assert.equal(run({ contract: 0 }).m.short, undefined);
 });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }

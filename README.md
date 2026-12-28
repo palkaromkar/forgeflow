@@ -48,9 +48,9 @@ Opened from Settings. It has no Easy level. The player gives each order a start 
 Android and iOS packaging: [docs/mobile.md](docs/mobile.md).
 
 ## Lean tools
-One-piece flow, Kanban, Jidoka, SMED, poka-yoke, TPM, cell layout and heijunka. Round 2 allows two, round 3 allows four. The debrief ranks them by replaying the same shift on Auto-Run with each tool added.
+One-piece flow, Kanban, Jidoka, SMED, poka-yoke, TPM, cell layout and heijunka. Round 2 allows two, round 3 allows four. The debrief suggests three, ranked by replaying the same shift on Auto-Run with each tool added, and lists all eight on request. Everything else sits in a closed full report.
 
-Bays follow a queue rule (first in, earliest due date, premium then due date, shortest job or same setup), set for the shop and changeable per bay. The debrief replays the shift under each one.
+Bays follow a queue rule (first in, earliest due date, premium then due date, shortest job or same setup), set for the shop and changeable per bay. It is a standing setting: the debrief only mentions it when another rule would have earned clearly more.
 
 The Settings page changes cycle times, defect rates, costs, prices and workbench windows. Defaults live in `src/engine.ts`; `FIELDS` lists what can change and within which limits. Profit targets rescale, and stars only count with the defaults.
 

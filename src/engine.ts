@@ -146,12 +146,13 @@ export interface Station {
 export interface Ev { t: number; kind: string; st?: StationId; text: string; unit?: number }
 /** Totals over shipped parts of one kind; inv is part-seconds waiting in front of each step. */
 export interface Stream { n: number; lead: number; va: number; wait: number[]; work: number[]; inv: number[] }
+export interface Short { housing: number; shaft: number; both: number }
 export interface Sim {
   vsm: Record<string, Stream>; qc: Record<Verdict, number>;
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
   plan?: Plan; calm?: boolean; easy?: boolean; /** Rush orders the player turned down. */ declined?: number[];
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
-  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>> };
+  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>>; /** Seconds Assembly stood with an order to build, by what was missing. */ short?: Short };
   events: Ev[]; seq: number;
 }
 
@@ -411,7 +412,14 @@ function runStation(s: Sim, id: StationId, dt: number) {
   if (m.phase === 'blocked' || (m.phase === 'idle' && stuck)) { if (stuck) { m.phase = 'blocked'; m.blocked += dt; return; } m.phase = 'idle'; }
   if (m.phase === 'idle') {
     const u = id === 'asm' ? takeKit(s) : takeNext(s, id);
-    if (!u) { m.starved += dt; return; }
+    if (!u) {
+      m.starved += dt;
+      if (id === 'asm' && s.orders.some(o => PARTS[o.part].kit && o.rel !== null && o.toRelease > 0)) {
+        const has = (p: PartId) => m.q.some(i => unitOf(s, i)!.part === p), k = has('housing') ? 'shaft' : has('shaft') ? 'housing' : 'both';
+        (s.m.short ??= { housing: 0, shaft: 0, both: 0 })[k] += dt;
+      }
+      return;
+    }
     m.cur = u.id; u.loc = 'at';
     if (id !== 'qc' && m.last !== u.part) { m.prev = m.last; m.phase = 'setup'; m.rem = m.total = setupOf(s, m.mode, u.part); s.m.changes++; }
     else m.phase = 'ready';
@@ -470,7 +478,7 @@ for (const [v, skip, c] of streamsOf(s, u)) {
 export interface Report {
   ledger: [string, number][]; profit: number; lead: number | null; avgWip: number; th: number; little: number | null; pce: number | null; onTime: number; rty: number; takt: number;
   stations: { id: StationId; fpy: number; oee: number; loaded: number; avail: number; perf: number; loss: [string, number]; va: number; setup: number; rework: number; per: number; avgQ: number; maxQ: number; queue: number; work: number; pallet: number; util: number }[];
-  bottleneck: StationId; why: Record<ToolId, string>; dist: number; move: number; stars: boolean[]; wastes: { name: string; text: string }[]; shipped: number; late: number; scrapped: number; demand: number;
+  bottleneck: StationId; why: Record<ToolId, string>; dist: number; move: number; stars: boolean[]; shipped: number; late: number; scrapped: number; demand: number;
 }
 export function report(s: Sim): Report {
   const m = s.m, t = Math.max(s.t, 0.1), avgWip = m.wipT / t, th = m.shipped / t, lead = m.shipped ? m.leadSum / m.shipped : null, need = demand(s), tk = takt(s);
@@ -478,7 +486,7 @@ export function report(s: Sim): Report {
   const ledger: [string, number][] = [['Gross revenue', m.revenue], ['Late penalty', -m.penalty], ['Raw material', -m.material], ['Machine time', -m.machine], ['Rework', -m.rework], ['WIP holding', -holding], ['Coolant and gas', -m.fluid]];
   const bays = CONTRACTS[s.contract].bays;
   const stations = bays.map(id => {
-    const x = s.st[id], busy = x.va + x.rework, n = s.orders.reduce((k, o) => k + (routeOf({ part: o.part, kit: !!o.parent }).includes(id) ? o.qty : 0), 0);
+    const x = s.st[id], busy = x.va + x.rework, n = s.orders.reduce((k, o) => k + (!(id === 'asm' && o.parent) && routeOf({ part: o.part, kit: !!o.parent }).includes(id) ? o.qty : 0), 0);
     const fpy = x.entered ? 1 - x.bad / x.entered : 1;
     // Shops plan OEE around the time a machine has work. Time with nothing to do is loading, not OEE.
     const planned = Math.max(0.1, t - x.starved), avail = Math.min(1, busy / planned), perf = busy ? Math.min(1, x.ideal / busy) : 0;
@@ -492,13 +500,6 @@ export function report(s: Sim): Report {
   const judged = s.orders.filter(o => !o.parent).reduce((n, o) => n + (s.over || o.due < s.t ? o.qty : o.good), 0);
   const onTime = judged ? (m.shipped - m.late) / judged : 0;
   const profit = ledger.reduce((n, [, v]) => n + v, 0);
-  const wastes: { name: string; text: string }[] = [], w = (name: string, text: string) => wastes.push({ name, text });
-  const sum = (k: 'setup' | 'starved' | 'wait') => bays.reduce((n, id) => n + s.st[id][k], 0);
-  if (m.scrapped + m.reworked) w('Defects', `${m.scrapped} scrapped, ${m.reworked} reworked`);
-  if (sum('wait') > 15) w('Waiting', `Hands-on bays waited ${Math.round(sum('wait'))} s for you`);
-  if (m.dist > 250) w('Transportation', `Parts travelled ${Math.round(m.dist)} m between bays`);
-  if (avgWip > 5) w('Inventory', `${avgWip.toFixed(1)} parts on the floor cost $${Math.round(holding)}`);
-  if (sum('setup') > 15) w('Setup time', `${m.changes} changeovers took ${Math.round(sum('setup'))} s`);
   // Rank the tools by how much each one's loss actually cost in this shift.
   const total = (k: 'down' | 'outT' | 'setup') => bays.reduce((n, id) => n + s.st[id][k], 0), peak = Math.max(...stations.map(x => x.maxQ));
   const loss: [ToolId, string][] = [
@@ -513,7 +514,7 @@ export function report(s: Sim): Report {
   ];
   const why = Object.fromEntries(loss.map(x => [x[0], x[1]])) as Record<ToolId, string>;
   const target = goalOf(s.contract, s.T, s.easy);
-  return { ledger, profit, lead, avgWip, th, little: th ? avgWip / th : null, pce: lead ? m.vaSum / m.shipped / lead : null, onTime, rty, takt: tk, stations, bottleneck, why, dist: m.dist, move: m.moveT / Math.max(1, m.released), stars: [profit >= target, onTime >= 0.7, rty >= 0.8], wastes, shipped: m.shipped, late: m.late, scrapped: m.scrapped, demand: need };
+  return { ledger, profit, lead, avgWip, th, little: th ? avgWip / th : null, pce: lead ? m.vaSum / m.shipped / lead : null, onTime, rty, takt: tk, stations, bottleneck, why, dist: m.dist, move: m.moveT / Math.max(1, m.released), stars: [profit >= target, onTime >= 0.7, rty >= 0.8], shipped: m.shipped, late: m.late, scrapped: m.scrapped, demand: need };
 }
 
 /** Run a whole shift on Auto-Run: release everything as it comes and change the tool in time. */

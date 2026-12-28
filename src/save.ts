@@ -18,6 +18,9 @@ export function restore(text: string | null): Save {
     if (s.screen === 'plan' && !s.next) s.screen = 'setup';
     if (s.custom) setCustom(s.custom);
     if (s.cfg) configure(s.cfg);
-    return { ...fresh, ...s };
+    const all: Save = { ...fresh, ...s };
+    // Every launch opens on the contract page. A shift that was still running can be resumed from there.
+    if (all.screen !== 'home') Object.assign(all, { screen: 'setup', next: null, ...((!all.sim || all.sim.over) && { sim: null, rounds: [] }) });
+    return all;
   } catch { return { ...fresh }; }
 }

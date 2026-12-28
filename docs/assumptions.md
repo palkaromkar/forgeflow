@@ -36,6 +36,10 @@ No measured worldwide average was found for OEE or scrap. The Settings level "Gl
 | Changeover | 52 to 90 min survey medians in US machine shops, [Top Shops](https://www.mmsonline.com/articles/top-shops-secrets-to-success). SMED cases save 12 to 79%. | Three times the default |
 | Rush premium | 20 to 50%, vendor and forum figures | 30% |
 
+## Assembly and OEE
+
+Machines get OEE. The assembly bench does not: it shows gearboxes built, seconds waiting for a housing, a shaft or both, and first-pass yield. IndustryWeek writers call OEE on manual lines [overkill](https://www.industryweek.com/operations/article/22028642/taking-oee-to-manual-assembly) and keep it for [machine-controlled assembly](https://www.industryweek.com/companies-amp-executives/revisiting-oee). At least one vendor disagrees and uses it for manual stations too. These were seen as search extracts, not opened.
+
 ## Tolerances
 
 | Game | Evidence | Result |
