@@ -95,7 +95,7 @@ for (const c of CONTRACTS) if (c.book) c.orders = c.book.map(j => [j.part, j.qty
 export const WEEK_HOLD = 4;
 export const DAY = 60, DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 /** Order contracts are shown in: easiest first. Array positions stay fixed because saved results use them. */
-export const CONTRACT_ORDER = [WEEK, 0, 5, 1, 2, 3, 6, 4, 7];
+export const CONTRACT_ORDER = [0, 5, 1, 2, 3, 6, WEEK, 4, 7];
 
 // Floor positions. The starting layout groups machines by type; the cell puts them in route order.
 type Spots = Record<StationId, [number, number]>;
@@ -147,7 +147,7 @@ export interface Stream { n: number; lead: number; va: number; wait: number[]; w
 export interface Sim {
   vsm: Record<string, Stream>; qc: Record<Verdict, number>;
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
-  plan?: Plan; calm?: boolean;
+  plan?: Plan; calm?: boolean; /** Rush orders the player turned down. */ declined?: number[];
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
   m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>> };
   events: Ev[]; seq: number;
@@ -161,7 +161,7 @@ export function roll(...n: number[]) {
   return (h >>> 0) / 4294967296;
 }
 
-export function createSim(o: { contract: number; T?: number; seed?: number; tools?: Partial<Tools>; cap?: number; modes?: Partial<Record<StationId, Mode>>; rules?: Rule | Partial<Record<StationId, Rule>>; round?: number; plan?: Plan; calm?: boolean }): Sim {
+export function createSim(o: { contract: number; T?: number; seed?: number; tools?: Partial<Tools>; cap?: number; modes?: Partial<Record<StationId, Mode>>; rules?: Rule | Partial<Record<StationId, Rule>>; round?: number; plan?: Plan; calm?: boolean; declined?: number[] }): Sim {
   const c = CONTRACTS[o.contract], T = c.book ? DAY * DAYS.length : o.T ?? 180, times = c.book ? 0 : T > 200 ? 2 : 1, orders: Order[] = [], plan = c.book ? o.plan ?? suggestPlan(o.contract) : undefined;
   // A weekly plan starts each order on its planned day. The rush order is a surprise, so it is never in the plan.
   c.book?.forEach((j, i) => { const day = j.rush ?? plan![i]; if (day === null || day === undefined || (j.rush && o.calm)) return; orders.push({ id: i + 1, part: j.part, qty: j.qty, arr: day * DAY, due: j.due * DAY, rush: !!j.rush, rel: null, toRelease: j.qty, made: 0, good: 0, late: 0 }); });
@@ -176,7 +176,7 @@ export function createSim(o: { contract: number; T?: number; seed?: number; tool
   for (const id of IDS) st[id] = { mode: id === 'qc' ? 'auto' : o.modes?.[id] ?? 'auto', rule: (typeof o.rules === 'string' ? o.rules : o.rules?.[id]) ?? 'fifo', q: [], out: [], prev: null, outT: 0, runs: 0, cur: null, phase: 'idle', rem: 0, total: 1, last: null, wear: id === 'lathe' ? 10 : 0, downLeft: 0, wantDress: false, va: 0, setup: 0, rework: 0, down: 0, blocked: 0, starved: 0, wait: 0, entered: 0, bad: 0, qT: 0, maxQ: 0, ideal: 0 };
   return {
     contract: o.contract, seed: o.seed ?? 7, T, t: 0, over: false, round: o.round ?? 1, tools: { ...NO_TOOLS, ...o.tools }, cap: o.cap ?? TIMES.cap,
-    ...(plan && { plan }), ...(o.calm && { calm: true }), orders, units: [], st, vsm: {}, qc: { pass: 0, rework: 0, scrap: 0 }, nextUnit: 1, relSeq: 0, lastFeed: -99,
+    ...(plan && { plan }), ...(o.calm && { calm: true }), ...(o.declined?.length && { declined: o.declined }), orders: orders.filter(x => !o.declined?.includes(x.parent ?? x.id)), units: [], st, vsm: {}, qc: { pass: 0, rework: 0, scrap: 0 }, nextUnit: 1, relSeq: 0, lastFeed: -99,
     m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, wasted: 0, wastedRuns: 0, joined: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {}, meas: [], scrapBy: {} },
     events: [], seq: 0,
   };
@@ -210,6 +210,12 @@ export function release(s: Sim, id: number) {
   const o = s.orders.find(o => o.id === id);
   if (!o || o.parent || o.rel !== null || o.arr > s.t) return;
   o.rel = ++s.relSeq; for (const k of s.orders) if (k.parent === id) k.rel = o.rel;
+}
+/** Turn down a rush order that has not started. It leaves the shift, so it can't count as late. */
+export function decline(s: Sim, id: number) {
+  const o = s.orders.find(o => o.id === id);
+  if (!o || o.parent || !o.rush || o.rel !== null || o.arr > s.t) return;
+  s.declined = [...(s.declined ?? []), id]; s.orders = s.orders.filter(x => x.id !== id && x.parent !== id);
 }
 export function dress(s: Sim) { s.st.lathe.wantDress = true; }
 
@@ -517,11 +523,11 @@ export const ruleOf = (s: Sim): Rule | null => { const a = CONTRACTS[s.contract]
 
 /** Replay the same orders and luck on Auto-Run, adding one tool at a time, and rank the tools by profit gained. */
 export function rankTools(s: Sim): { tool: ToolId; gain: number }[] {
-  const play = (tools: Tools) => report(replay({ contract: s.contract, T: s.T, seed: s.seed, tools, cap: s.cap, rules: rulesOf(s), plan: s.plan })).profit, base = play(s.tools);
+  const play = (tools: Tools) => report(replay({ contract: s.contract, T: s.T, seed: s.seed, tools, cap: s.cap, rules: rulesOf(s), plan: s.plan, declined: s.declined })).profit, base = play(s.tools);
   return (Object.keys(NO_TOOLS) as ToolId[]).filter(k => !s.tools[k]).map(tool => ({ tool, gain: Math.round(play({ ...s.tools, [tool]: true }) - base) })).filter(x => x.gain > 10).sort((a, b) => b.gain - a.gain);
 }
 /** The same shift on Auto-Run under each queue rule. */
-export const compareRules = (s: Sim) => RULES.map(rule => { const x = replay({ contract: s.contract, T: s.T, seed: s.seed, tools: s.tools, cap: s.cap, rules: rule, plan: s.plan }), r = report(x); return { rule, profit: Math.round(r.profit), onTime: r.onTime, lead: r.lead, changes: x.m.changes }; });
+export const compareRules = (s: Sim) => RULES.map(rule => { const x = replay({ contract: s.contract, T: s.T, seed: s.seed, tools: s.tools, cap: s.cap, rules: rule, plan: s.plan, declined: s.declined }), r = report(x); return { rule, profit: Math.round(r.profit), onTime: r.onTime, lead: r.lead, changes: x.m.changes }; });
 
 /* ---------- The weekly plan ---------- */
 /** Share of each day a bay needs for the orders that start that day, on Auto-Run, with one changeover per order. */

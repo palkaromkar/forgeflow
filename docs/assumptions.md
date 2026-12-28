@@ -66,6 +66,7 @@ Reported in conversation by one mid-sized shop in India, December 2026. Compared
 
 - **Gear shaft:** real ones also need [teeth cut, heat treatment and grinding](https://www.wikipedia.org/wiki/Gear_manufacturing). The game stops at turning.
 - **Queue order:** five rules: first in, earliest due date, premium then due date, shortest job, same setup. Grouping by setup saves changeovers but can hurt due dates ([trade-off](https://akturk.bilkent.edu.tr/ie573/lot1.pdf)), and the game shows the same. "Shortest job" means the order with the least work left at that bay.
+- **Rush orders:** the player can decline one before it starts. It costs only the lost sale. A real customer might order less in future, which the game leaves out.
 - **Weekly capacity:** an order's whole workload counts on the day it starts, although it may run into the next. The 85% warning is a rule of thumb.
 - **Estimates:** cycle times, changeover length, prices, the 30% late penalty, holding cost, breakdown timing, and the effect of poka-yoke and TPM.
 

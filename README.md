@@ -12,6 +12,7 @@ Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spe
 | `src/Bench.tsx` | Six hands-on workbenches and the changeover view |
 | `src/Vsm.tsx` | Value stream map with the standard symbols |
 | `src/Plan.tsx` | Weekly plan: order book, capacity grid, plan against actual |
+| `src/Tour.tsx` | Tutorial popups, each shown once |
 | `src/App.tsx` | Setup, shift, debrief |
 | `src/save.ts` | Save format and loading older saves |
 | `src/platform.ts` | The only file that touches the device: storage, vibration, background, back button |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
+import { decline, WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
 import { restore, fresh } from '../src/save.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, GLOBAL, PRESETS, cycleFor, WORK, setupFor } from '../src/engine.ts';
@@ -185,6 +185,16 @@ test('only the platform file touches the device, and nothing loads from the netw
 test('the starter contract forgives a slow player on Auto-Run, but not a worn tool', () => {
   const play = (dressing: boolean) => { let shipped = 0, wins = 0; for (let seed = 1; seed <= 40; seed++) { const s = createSim({ contract: 0, seed }); while (!s.over) { for (const o of s.orders) if (o.arr + 20 <= s.t) release(s, o.id); if (dressing && s.st.lathe.wear > 58) dress(s); step(s); } const r = report(s); shipped += r.shipped / r.demand / 40; wins += +r.stars[0] / 40; } return { shipped, wins }; };
   const good = play(true), careless = play(false); assert.ok(good.shipped > 0.95 && good.wins > 0.6, JSON.stringify(good)); assert.ok(careless.wins < 0.2, JSON.stringify(careless));
+});
+test('a rush order can be declined until it starts, and the debrief replays respect that', () => {
+  const s = createSim({ contract: 7 }), rush = s.orders.find(o => o.rush && !o.parent)!, normal = s.orders.find(o => !o.rush)!, before = demand(s);
+  decline(s, rush.id); assert.equal(demand(s), before, 'not before it arrives');
+  while (s.t < rush.arr + 1) step(s);
+  decline(s, normal.id); assert.equal(demand(s), before, 'normal orders are firm');
+  decline(s, rush.id); assert.equal(demand(s), before - rush.qty); assert.ok(!s.orders.some(o => o.id === rush.id || o.parent === rush.id));
+  const again = createSim({ contract: 7, declined: s.declined }); assert.deepEqual(again.orders.map(o => o.id), s.orders.map(o => o.id));
+  while (!s.over) step(s); assert.equal(rankTools(s).length > 0, true);
+  const started = createSim({ contract: 7 }); while (started.t < rush.arr + 1) step(started); release(started, rush.id); decline(started, rush.id); assert.equal(demand(started), before, 'too late once accepted');
 });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }

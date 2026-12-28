@@ -182,6 +182,8 @@ function Assemble({ sim, done }: Play) {
     else if (s.held && s.f > 3) { s.peak = s.f; beep(s.f >= KN[0] && s.f <= KN[1] ? 'ok' : 'bad'); }
   });
   const seated = s.peak !== null && s.peak >= KN[0] && s.peak <= KN[1], cross = s.order.length > 0 ? (s.order[0] + 2) % 4 : -1;
+  // The bolt to tighten next: any first, then the opposite one, then whatever is left.
+  const want = s.order.length === 1 ? cross : BOLTS.findIndex((_, i) => !s.order.includes(i));
   const bolt = (i: number) => {
     if (s.peak === null || s.over || s.order.includes(i)) return;
     if (s.order.length === 1 && i !== cross) { if (poka) return; s.slip = true; }
@@ -191,17 +193,20 @@ function Assemble({ sim, done }: Play) {
   };
   const drop = Math.min(1, s.f / ((KN[0] + KN[1]) / 2)) * 62;
   return <>
-    <Stage label="Pressing a bearing onto the shaft, and the gearbox cover seen from above"><rect width="640" height="210" fill="#eef2f7" /><rect x="40" y="184" width="240" height="26" fill="#475569" />
-      <rect x="112" y="150" width="96" height="34" fill="#94a3b8" /><path d="M146 60h28v52h16v42h-60v-42h16z" fill="#db2777" /><path d="M146 60h6v52h-6z" fill="#fff" opacity=".3" />
-      <g transform={`translate(0 ${drop * 0.72})`}><rect x="138" y="36" width="8" height="12" fill="#475569" /><rect x="174" y="36" width="8" height="12" fill="#475569" /><path d="M136 -12h10v56h-10zM174 -12h10v56h-10z" fill="#64748b" /><rect x="124" y="-36" width="72" height="26" rx="4" fill="#4338ca" />
-        {[118, 174].map(x => <g key={x}><rect x={x} y="44" width="28" height="22" rx="2" fill="#cbd5e1" stroke="#182230" strokeWidth="2" /><circle cx={x + 14} cy="55" r="7" fill="#f8fafc" stroke="#475569" strokeWidth="2" /></g>)}</g>
-      <rect x="340" y="22" width="258" height="166" rx="22" fill="#a16207" /><rect x="352" y="34" width="234" height="142" rx="16" fill={s.peak === null ? '#cbb27a' : '#dbe2ea'} /><circle cx="469" cy="105" r="30" fill="#db2777" stroke="#182230" strokeWidth="3" />
-      {BOLTS.map(([x, y], i) => { const n = s.order.indexOf(i); return <g key={i} opacity={s.peak === null ? 0.35 : 1} onClick={() => bolt(i)} style={{ cursor: s.peak === null ? undefined : "pointer" }}><circle cx={x} cy={y} r="17" fill={n >= 0 ? '#15803d' : '#475569'} stroke={poka && s.order.length === 1 && i === cross ? '#1d6fe2' : '#fff'} strokeWidth="4" /><text x={x} y={y + 6} textAnchor="middle" fontSize="17" fontWeight="800" fill="#fff">{i + 1}</text></g>; })}</Stage>
+    <ol className="grid short:hidden grid-cols-2 gap-2 px-3 sm:px-4 pb-2 text-[14px] font-bold leading-tight">{['Press the bearing', 'Tighten 4 bolts'].map((t, i) => { const now = (s.peak === null ? 0 : 1) === i, was = i === 0 && s.peak !== null; return <li key={t} aria-current={now ? 'step' : undefined} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5" style={{ background: now ? '#1d6fe2' : '#eef2f7', color: now ? '#fff' : was ? '#15803d' : '#4a5a70' }}><span className="num">{was ? '●' : i + 1}</span>{t}</li>; })}</ol>
+    {s.peak === null ? <Stage label="Pressing a bearing onto the shaft"><rect width="640" height="210" fill="#eef2f7" /><rect x="200" y="184" width="240" height="26" fill="#475569" />
+      <g transform="translate(160 0)"><rect x="112" y="150" width="96" height="34" fill="#94a3b8" /><path d="M146 60h28v52h16v42h-60v-42h16z" fill="#db2777" /><path d="M146 60h6v52h-6z" fill="#fff" opacity=".3" />
+        <g transform={`translate(0 ${drop * 0.72})`}><rect x="138" y="36" width="8" height="12" fill="#475569" /><rect x="174" y="36" width="8" height="12" fill="#475569" /><path d="M136 -12h10v56h-10zM174 -12h10v56h-10z" fill="#64748b" /><rect x="124" y="-36" width="72" height="26" rx="4" fill="#4338ca" />
+          {[118, 174].map(x => <g key={x}><rect x={x} y="44" width="28" height="22" rx="2" fill="#cbd5e1" stroke="#182230" strokeWidth="2" /><circle cx={x + 14} cy="55" r="7" fill="#f8fafc" stroke="#475569" strokeWidth="2" /></g>)}</g></g>
+      <g fontSize="19" fontWeight="800" fill="#182230"><text x="222" y={62 + drop * 0.72} textAnchor="end">Bearing</text><path d={`M230 ${55 + drop * 0.72}h40`} stroke="#182230" strokeWidth="2.5" /><text x="418" y="142">Shaft</text><path d="M356 135h54" stroke="#182230" strokeWidth="2.5" /><path d="M456 34v52m-13 -14l13 16 13 -16" fill="none" stroke="#4338ca" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /><text x="482" y="66" fill="#4338ca">Press down</text></g></Stage>
+    : <Stage label="The gearbox cover seen from above, with four bolts"><rect width="640" height="210" fill="#eef2f7" /><g transform="translate(-149 0)"><rect x="340" y="12" width="258" height="186" rx="22" fill="#a16207" /><rect x="352" y="24" width="234" height="162" rx="16" fill="#dbe2ea" /><circle cx="469" cy="105" r="30" fill="#db2777" stroke="#182230" strokeWidth="3" />
+      {s.order.length === 1 && <line x1={BOLTS[s.order[0]][0]} y1={BOLTS[s.order[0]][1]} x2={BOLTS[want][0]} y2={BOLTS[want][1]} stroke="#1d6fe2" strokeWidth="5" strokeDasharray="10 8" />}
+      {BOLTS.map(([x, y], i) => { const n = s.order.indexOf(i), nxt = i === want && n < 0; return <g key={i} onClick={() => bolt(i)} style={{ cursor: 'pointer' }}><circle cx={x} cy={y} r={nxt ? 23 : 19} fill={n >= 0 ? '#15803d' : nxt ? '#1d6fe2' : '#475569'} stroke="#fff" strokeWidth="4" /><text x={x} y={y + 6} textAnchor="middle" fontSize="18" fontWeight="800" fill="#fff">{i + 1}</text></g>; })}</g></Stage>}
+    <p className="px-4 pt-2.5 short:pt-1 text-[16px] short:text-[14px] font-bold" aria-live="polite">{s.peak === null ? (s.f > 0 && s.held ? 'Keep holding, then let go inside the purple band.' : 'Hold the button to press the bearing onto the shaft.') : s.over ? 'The gearbox is closed.' : s.order.length === 0 ? 'Now close the cover. Tap bolt 1.' : s.order.length === 1 ? `Next is bolt ${want + 1}, diagonally opposite, so the cover goes down flat.` : `Now bolt ${want + 1}.`}</p>
     <div className="px-4 pt-3 flex flex-wrap gap-x-7"><Read k={`Press force, ${KN[0]} to ${KN[1]} kN`} v={`${(s.peak ?? s.f).toFixed(1)} kN`} good={s.peak === null ? null : seated} /><Read k="Bolts tight" v={`${s.order.length} of 4`} /></div>
     {s.peak === null && <div className="px-4 pt-2"><Gauge v={s.f / 30} a={KN[0] / 30} b={KN[1] / 30} colour="#a5b4fc" text={['Loose', 'Let go inside the band', 'Too hard']} /></div>}
-    <p className="px-4 pt-2 font-semibold">{s.peak === null ? 'Hold to press the bearing up to the shoulder on the shaft.' : 'The shaft is in its housing. Now tighten the cover: after the first, go to the one diagonally opposite.'}</p>
     {s.peak === null && <Pair><Fit /></Pair>}
-    <Row>{s.peak === null ? <HoldButton bind={hold.bind} colour="#4338ca">Hold to press</HoldButton> : BOLTS.map((_, i) => <button key={i} className="btn flex-1 !min-h-[56px]" disabled={s.order.includes(i)} onClick={() => bolt(i)}>Bolt {i + 1}</button>)}</Row></>;
+    <Row>{s.peak === null ? <HoldButton bind={hold.bind} colour="#4338ca">Hold to press</HoldButton> : BOLTS.map((_, i) => <button key={i} className={`btn flex-1 !min-h-[56px] !px-1 ${i === want ? 'go' : ''}`} disabled={s.order.includes(i)} onClick={() => bolt(i)}>Bolt {i + 1}</button>)}</Row></>;
 }
 
 /* ---------- Changeover, shown while the fixture is swapped ---------- */
