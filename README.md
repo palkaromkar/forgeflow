@@ -39,8 +39,11 @@ Routes live in `PARTS`, contracts in `CONTRACTS`, bay positions in `LAYOUTS` and
 
 QC is automatic: it inspects every part and sorts it to the truck, rework or scrap.
 
+## Difficulty
+Easy is the default: a fifth of the defects, no breakdowns, shorter changeovers, 60% more time and half the late penalty (`EASY` in the engine). Its goal is about two thirds of what the shop earns by itself. Normal keeps the full rates, so round 1 can lose money until lean tools go in. Stars are kept apart. Every new shift gets new luck; rounds and restarts repeat it so results compare.
+
 ## Weekly plan
-The player gives each order a start day, locks the plan and runs five one-minute days. Planned orders release themselves. A rush order and a lathe breakdown are never in the forecast. `suggestPlan`, `dayLoad` and `forecast` in the engine do the maths.
+Opened from Settings. It has no Easy level. The player gives each order a start day, locks the plan and runs five one-minute days. Planned orders release themselves. A rush order and a lathe breakdown are never in the forecast. `suggestPlan`, `dayLoad` and `forecast` in the engine do the maths.
 
 Android and iOS packaging: [docs/mobile.md](docs/mobile.md).
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decline, WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
+import { decline, CONTRACT_ORDER, WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
 import { restore, fresh } from '../src/save.ts';
 import { tourFor } from '../src/tours.ts';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -202,6 +202,16 @@ test('each tutorial popup shows once, and names the station the player works at'
   assert.equal(a.key, 'start'); assert.match(a.tips[0].title, /Assembly/);
   assert.equal(tourFor(s, null, ['start'], 'auto')!.key, 'kit'); assert.equal(tourFor(s, null, ['start', 'kit'], 'auto'), null);
   assert.equal(tourFor(s, 'asm', ['all'], 'auto'), null);
+});
+test('Easy pays: no contract loses money on Auto-Run, and most shifts reach the Easy goal', () => {
+  for (const contract of CONTRACT_ORDER) {
+    const rs = Array.from({ length: 20 }, (_, i) => report(run({ contract, seed: i + 1, easy: true }))), goal = goalOf(contract, 180, true);
+    assert.ok(goal > 0 && goal <= goalOf(contract, 180)); assert.ok(rs.every(r => r.profit > 0), CONTRACTS[contract].name);
+    assert.ok(rs.filter(r => r.profit >= goal).length >= 16, `${CONTRACTS[contract].name} ${goal}`);
+  }
+  assert.equal(run({ contract: 7, easy: true }).events.some(e => e.kind === 'jam'), false);
+  assert.equal(createSim({ contract: WEEK, easy: true }).easy, undefined); assert.ok(!CONTRACT_ORDER.includes(WEEK));
+  assert.equal(rankTools(run({ contract: 7, seed: 3, easy: true })).every(x => Number.isFinite(x.gain)), true);
 });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }

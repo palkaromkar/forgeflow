@@ -95,7 +95,7 @@ for (const c of CONTRACTS) if (c.book) c.orders = c.book.map(j => [j.part, j.qty
 export const WEEK_HOLD = 4;
 export const DAY = 60, DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 /** Order contracts are shown in: easiest first. Array positions stay fixed because saved results use them. */
-export const CONTRACT_ORDER = [0, 5, 1, 2, 3, 6, WEEK, 4, 7];
+export const CONTRACT_ORDER = [0, 5, 1, 2, 3, 6, 4, 7];
 
 // Floor positions. The starting layout groups machines by type; the cell puts them in route order.
 type Spots = Record<StationId, [number, number]>;
@@ -119,6 +119,8 @@ export function pathOf(s: Sim, a: string, b: string): [number, number][] {
 const distance = (s: Sim, a: string, b: string) => pathOf(s, a, b).reduce((n, p, i, l) => (i ? n + Math.abs(p[0] - l[i - 1][0]) + Math.abs(p[1] - l[i - 1][1]) : 0), 0);
 
 export const LEDGER = { late: 0.3, premium: 0.25, holding: 2.5, fluid: 0.15 };
+/** What Easy changes: how often runs and raw stock go bad, changeover time, time to the due date and the late penalty, each as a share of Normal. Nothing breaks down. */
+export const EASY = { defects: 0.2, setup: 0.3, due: 1.6, late: 0.5 };
 export const TIMES = { speed: 2.8, cellSpeed: 4.2, pallet: 3, metres: 2, setupHands: 4, setupAuto: 8, smed: 0.45, dress: 3, down: 12, wear: 7, stock: 0.07, poka: 0.35, tpm: 0.4, cap: 2 };
 /** Good process windows for the hands-on benches: °C, °C, inches per minute, mm per tooth, kN. */
 export const WIN = { forge: [1100, 1230], cast: [680, 750], weld: [14, 19], weldAl: [24, 30], mill: [0.08, 0.13], asm: [14, 20] };
@@ -147,7 +149,7 @@ export interface Stream { n: number; lead: number; va: number; wait: number[]; w
 export interface Sim {
   vsm: Record<string, Stream>; qc: Record<Verdict, number>;
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
-  plan?: Plan; calm?: boolean; /** Rush orders the player turned down. */ declined?: number[];
+  plan?: Plan; calm?: boolean; easy?: boolean; /** Rush orders the player turned down. */ declined?: number[];
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
   m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>> };
   events: Ev[]; seq: number;
@@ -161,14 +163,15 @@ export function roll(...n: number[]) {
   return (h >>> 0) / 4294967296;
 }
 
-export function createSim(o: { contract: number; T?: number; seed?: number; tools?: Partial<Tools>; cap?: number; modes?: Partial<Record<StationId, Mode>>; rules?: Rule | Partial<Record<StationId, Rule>>; round?: number; plan?: Plan; calm?: boolean; declined?: number[] }): Sim {
+export function createSim(o: { contract: number; T?: number; seed?: number; tools?: Partial<Tools>; cap?: number; modes?: Partial<Record<StationId, Mode>>; rules?: Rule | Partial<Record<StationId, Rule>>; round?: number; plan?: Plan; calm?: boolean; easy?: boolean; declined?: number[] }): Sim {
+  const easy = !!o.easy && !CONTRACTS[o.contract].book; // the weekly plan has one level
   const c = CONTRACTS[o.contract], T = c.book ? DAY * DAYS.length : o.T ?? 180, times = c.book ? 0 : T > 200 ? 2 : 1, orders: Order[] = [], plan = c.book ? o.plan ?? suggestPlan(o.contract) : undefined;
   // A weekly plan starts each order on its planned day. The rush order is a surprise, so it is never in the plan.
   c.book?.forEach((j, i) => { const day = j.rush ?? plan![i]; if (day === null || day === undefined || (j.rush && o.calm)) return; orders.push({ id: i + 1, part: j.part, qty: j.qty, arr: day * DAY, due: j.due * DAY, rush: !!j.rush, rel: null, toRelease: j.qty, made: 0, good: 0, late: 0 }); });
   // A standard shift is two waves of the quick shift's order book at the same pace.
   for (let w = 0; w < times; w++) c.orders.forEach(([part, qty, a, d], i) => {
     const span = T / times, arr = Math.round((w + a) * span);
-    orders.push({ id: orders.length + 1, part, qty, arr, due: Math.min(T, arr + Math.round(d * span)), rush: o.contract > 0 && i === c.orders.length - 1, rel: null, toRelease: qty, made: 0, good: 0, late: 0 });
+    orders.push({ id: orders.length + 1, part, qty, arr, due: Math.min(T, arr + Math.round(d * (easy ? EASY.due : 1) * span)), rush: o.contract > 0 && i === c.orders.length - 1, rel: null, toRelease: qty, made: 0, good: 0, late: 0 });
     const top = orders[orders.length - 1];
     for (const k of PARTS[part].kit ?? []) orders.push({ ...top, id: orders.length + 1, part: k, parent: top.id });
   });
@@ -176,7 +179,7 @@ export function createSim(o: { contract: number; T?: number; seed?: number; tool
   for (const id of IDS) st[id] = { mode: id === 'qc' ? 'auto' : o.modes?.[id] ?? 'auto', rule: (typeof o.rules === 'string' ? o.rules : o.rules?.[id]) ?? 'fifo', q: [], out: [], prev: null, outT: 0, runs: 0, cur: null, phase: 'idle', rem: 0, total: 1, last: null, wear: id === 'lathe' ? 10 : 0, downLeft: 0, wantDress: false, va: 0, setup: 0, rework: 0, down: 0, blocked: 0, starved: 0, wait: 0, entered: 0, bad: 0, qT: 0, maxQ: 0, ideal: 0 };
   return {
     contract: o.contract, seed: o.seed ?? 7, T, t: 0, over: false, round: o.round ?? 1, tools: { ...NO_TOOLS, ...o.tools }, cap: o.cap ?? TIMES.cap,
-    ...(plan && { plan }), ...(o.calm && { calm: true }), ...(o.declined?.length && { declined: o.declined }), orders: orders.filter(x => !o.declined?.includes(x.parent ?? x.id)), units: [], st, vsm: {}, qc: { pass: 0, rework: 0, scrap: 0 }, nextUnit: 1, relSeq: 0, lastFeed: -99,
+    ...(plan && { plan }), ...(o.calm && { calm: true }), ...(easy && { easy }), ...(o.declined?.length && { declined: o.declined }), orders: orders.filter(x => !o.declined?.includes(x.parent ?? x.id)), units: [], st, vsm: {}, qc: { pass: 0, rework: 0, scrap: 0 }, nextUnit: 1, relSeq: 0, lastFeed: -99,
     m: { wipT: 0, shipped: 0, late: 0, revenue: 0, penalty: 0, material: 0, machine: 0, rework: 0, fluid: 0, leadSum: 0, vaSum: 0, released: 0, reworked: 0, scrapped: 0, wasted: 0, wastedRuns: 0, joined: 0, jidoka: 0, changes: 0, moveT: 0, dist: 0, finds: {}, meas: [], scrapBy: {} },
     events: [], seq: 0,
   };
@@ -203,7 +206,7 @@ export const takt = (s: Sim) => s.T / demand(s);
 export const cycleOf = (s: Sim, id: StationId, u: Unit) => cycleFor(id, s.st[id].mode, u.part) + (id === 'lathe' && u.flash ? 4 : 0);
 /** Changeovers grow with the part being set up: 0.5 of the usual time for a bushing, 2.25 for a complex part. */
 export const setupFor = (mode: Mode, p: PartId) => (mode === 'auto' ? TIMES.setupAuto : TIMES.setupHands) * Math.max(0.3, 1 + (timeOf(p) - 1) * 1.25);
-export const setupOf = (s: Sim, mode: Mode, p: PartId) => setupFor(mode, p) * (s.tools.smed ? TIMES.smed : 1);
+export const setupOf = (s: Sim, mode: Mode, p: PartId) => setupFor(mode, p) * (s.tools.smed ? TIMES.smed : 1) * (s.easy ? EASY.setup : 1);
 
 /** Orders the player still has to release. Planned ones release themselves. */
 export function release(s: Sim, id: number) {
@@ -225,7 +228,7 @@ function feed(s: Sim) {
     const to = first(o);
     if (!canEnter(s, to, 1, o.part)) return false;
     const idx = o.made++; o.toRelease--;
-    const u: Unit = { id: s.nextUnit++, order: o.id, idx, part: o.part, kit: !!o.parent, step: 0, loc: 'move', from: 'raw', to, rem: 0, tot: 1, born: s.t, defect: null, found: false, reworked: false, stockBad: !s.calm && roll(s.seed, o.id, idx, 99) < TIMES.stock * riskOf(o.part), flash: false, dia: 0, ra: 0, pos: 0, va: 0, hist: [], w: [], k: [] };
+    const u: Unit = { id: s.nextUnit++, order: o.id, idx, part: o.part, kit: !!o.parent, step: 0, loc: 'move', from: 'raw', to, rem: 0, tot: 1, born: s.t, defect: null, found: false, reworked: false, stockBad: !s.calm && roll(s.seed, o.id, idx, 99) < TIMES.stock * riskOf(o.part) * (s.easy ? EASY.defects : 1), flash: false, dia: 0, ra: 0, pos: 0, va: 0, hist: [], w: [], k: [] };
     send(s, u, 'raw', to); s.units.push(u); s.lastFeed = s.t;
     s.m.material += PARTS[o.part].material; s.m.released++;
     return true;
@@ -272,7 +275,7 @@ export interface Measure { part: PartId; kind: 'dia' | 'pos'; v: number }
 function autoResult(s: Sim, id: StationId, u: Unit): Partial<Unit> {
   const m = s.st[id], n = IDS.indexOf(id) + (u.reworked ? 10 : 0);
   const first = routeOf(u)[0] === id && !u.comps;
-  const p = STATIONS[id].fail * riskOf(u.part) * (s.tools.poka ? TIMES.poka : 1) + (id === 'lathe' && m.wear > 60 ? 0.35 : 0) + (first && u.stockBad && !u.reworked ? 1 : 0);
+  const p = STATIONS[id].fail * riskOf(u.part) * (s.tools.poka ? TIMES.poka : 1) * (s.easy ? EASY.defects : 1) + (id === 'lathe' && m.wear > 60 ? 0.35 : 0) + (first && u.stockBad && !u.reworked ? 1 : 0);
   const bad = !s.calm && roll(s.seed, u.order, u.idx, n) < p, kind = roll(s.seed, u.order, u.idx, n + 40);
   const part = PARTS[u.part];
   if (id === 'lathe') {
@@ -437,7 +440,7 @@ export function step(s: Sim, dt = 0.1) {
   if (s.over) return;
   const before = s.t; s.t = Math.min(s.T, s.t + dt);
   for (const o of s.orders) if (o.arr <= s.t && (o.arr > before || before === 0) && !o.parent) ev(s, o.rush ? 'rush' : 'order', `${o.rush ? 'Rush order' : 'New order'}: ${o.qty} × ${PARTS[o.part].name}`);
-  if (CONTRACTS[s.contract].breakdown && !s.tools.tpm && !s.calm) { const at = s.T * 0.45; if (before < at && s.t >= at) { s.st.lathe.downLeft = TIMES.down; ev(s, 'jam', `Lathe breakdown, ${TIMES.down} s to repair`, 'lathe'); } }
+  if (CONTRACTS[s.contract].breakdown && !s.tools.tpm && !s.calm && !s.easy) { const at = s.T * 0.45; if (before < at && s.t >= at) { s.st.lathe.downLeft = TIMES.down; ev(s, 'jam', `Lathe breakdown, ${TIMES.down} s to repair`, 'lathe'); } }
   if (s.plan) for (const o of s.orders) if (!o.rush && o.rel === null) release(s, o.id);
   feed(s);
   // Time each part spends waiting before, and being worked on at, every step of its route.
@@ -456,7 +459,7 @@ for (const [v, skip, c] of streamsOf(s, u)) {
       if (c) { c.w.forEach((x, i) => { v.wait[i] += x ?? 0; }); c.k.forEach((x, i) => { v.work[i] += x ?? 0; }); }
       u.w.forEach((x, i) => { v.wait[skip + i] += x ?? 0; }); u.k.forEach((x, i) => { v.work[skip + i] += x ?? 0; });
     }
-    const late = s.t > o.due; if (late) { o.late++; s.m.late++; s.m.penalty += price(o) * LEDGER.late; }
+    const late = s.t > o.due; if (late) { o.late++; s.m.late++; s.m.penalty += price(o) * LEDGER.late * (s.easy ? EASY.late : 1); }
     ev(s, late ? 'late' : 'ship', `${PARTS[u.part].name} shipped${late ? ' late' : ''}`, undefined, u.id);
   }
   for (const id of ['qc', 'asm', 'weld', 'mill', 'lathe', 'forge', 'cast'] as StationId[]) if (CONTRACTS[s.contract].bays.includes(id)) runStation(s, id, dt);
@@ -509,7 +512,7 @@ export function report(s: Sim): Report {
     ['heijunka', 'With quick changeovers in place, levelling the mix keeps every order moving.'],
   ];
   const why = Object.fromEntries(loss.map(x => [x[0], x[1]])) as Record<ToolId, string>;
-  const target = goalOf(s.contract, s.T);
+  const target = goalOf(s.contract, s.T, s.easy);
   return { ledger, profit, lead, avgWip, th, little: th ? avgWip / th : null, pce: lead ? m.vaSum / m.shipped / lead : null, onTime, rty, takt: tk, stations, bottleneck, why, dist: m.dist, move: m.moveT / Math.max(1, m.released), stars: [profit >= target, onTime >= 0.7, rty >= 0.8], wastes, shipped: m.shipped, late: m.late, scrapped: m.scrapped, demand: need };
 }
 
@@ -523,11 +526,11 @@ export const ruleOf = (s: Sim): Rule | null => { const a = CONTRACTS[s.contract]
 
 /** Replay the same orders and luck on Auto-Run, adding one tool at a time, and rank the tools by profit gained. */
 export function rankTools(s: Sim): { tool: ToolId; gain: number }[] {
-  const play = (tools: Tools) => report(replay({ contract: s.contract, T: s.T, seed: s.seed, tools, cap: s.cap, rules: rulesOf(s), plan: s.plan, declined: s.declined })).profit, base = play(s.tools);
+  const play = (tools: Tools) => report(replay({ contract: s.contract, T: s.T, seed: s.seed, tools, cap: s.cap, rules: rulesOf(s), plan: s.plan, declined: s.declined, easy: s.easy })).profit, base = play(s.tools);
   return (Object.keys(NO_TOOLS) as ToolId[]).filter(k => !s.tools[k]).map(tool => ({ tool, gain: Math.round(play({ ...s.tools, [tool]: true }) - base) })).filter(x => x.gain > 10).sort((a, b) => b.gain - a.gain);
 }
 /** The same shift on Auto-Run under each queue rule. */
-export const compareRules = (s: Sim) => RULES.map(rule => { const x = replay({ contract: s.contract, T: s.T, seed: s.seed, tools: s.tools, cap: s.cap, rules: rule, plan: s.plan, declined: s.declined }), r = report(x); return { rule, profit: Math.round(r.profit), onTime: r.onTime, lead: r.lead, changes: x.m.changes }; });
+export const compareRules = (s: Sim) => RULES.map(rule => { const x = replay({ contract: s.contract, T: s.T, seed: s.seed, tools: s.tools, cap: s.cap, rules: rule, plan: s.plan, declined: s.declined, easy: s.easy }), r = report(x); return { rule, profit: Math.round(r.profit), onTime: r.onTime, lead: r.lead, changes: x.m.changes }; });
 
 /* ---------- The weekly plan ---------- */
 /** Share of each day a bay needs for the orders that start that day, on Auto-Run, with one changeover per order. */
@@ -562,6 +565,7 @@ const START: StationId[] = ['cast', 'forge'], WORTH: Partial<Record<StationId, n
 export const addBay = (route: StationId[], id: StationId) => (route.includes(id) ? route : START.includes(id) ? [id, ...route.filter(x => !START.includes(x))] : [...route, id]);
 /** Turn the player's route into a part and a contract. Price, demand, due times and target all follow from the route. */
 let own: Custom = DEFAULT_CUSTOM;
+let easyGoals: (number | undefined)[] = [];
 export function setCustom(c: Custom) {
   own = c;
   const route = [...c.route, 'qc'] as StationId[], n = c.route.length, time = WORK[c.work ?? 'medium'], slow = Math.max(...c.route.map(x => STATIONS[x].auto)) * time;
@@ -571,6 +575,7 @@ export function setCustom(c: Custom) {
   const orders = Array.from({ length: count }, (_, i): [PartId, number, number, number] => { const a = (i / (count - 1)) * (0.56 - 0.07 * n); return ['custom', Math.floor(total / count) + (i < total % count ? 1 : 0), a, Math.min(1 - a, 0.36 + 0.09 * n)]; });
   const k: Contract = CONTRACTS[CUSTOM] = { name: PARTS.custom.name, bays: route, stars: 0, blurb: '', hands: c.route[0], target: 0, breakdown: route.includes('lathe') && n > 1, orders };
   // Aim a little under what four good lean tools earn on Auto-Run, like the built-in contracts.
+  easyGoals[CUSTOM] = undefined;
   k.target = Math.max(100, Math.round(goodShift(CUSTOM) * 0.078) * 10);
 }
 /** What four good lean tools earn on Auto-Run, over three shifts. */
@@ -639,11 +644,16 @@ export function configure(c: Config) {
   apply(c);
   // Baselines come from the default numbers, once, and only when something differs.
   if (changed && !base) { apply({}); base = CONTRACTS.map((_, i) => (i === CUSTOM ? 0 : goodShift(i))); apply(c); }
-  targets = []; setCustom(own);
+  targets = []; easyGoals = []; setCustom(own);
+}
+/** Profit target for a shift of this length. */
+export const goalOf = (i: number, T: number, easy = false) => (easy && !CONTRACTS[i].book ? easyGoal(i) : targetOf(i)) * (!CONTRACTS[i].book && T > 200 ? 2 : 1);
+/** On Easy: about two thirds of what the shop earns by itself with no lean tools, and never above the Normal target. */
+function easyGoal(i: number): number {
+  if (easyGoals[i] === undefined) { easyGoals[i] = 0; const by = [15, 16, 17].reduce((n, seed) => n + report(replay({ contract: i, seed, easy: true })).profit, 0) / 3; easyGoals[i] = Math.max(50, Math.min(targetOf(i), Math.round(by * 0.065) * 10)); }
+  return easyGoals[i]!;
 }
 /** Profit target of a contract. With changed settings it moves with what a good shift would now earn. */
-/** Profit target for a shift of this length. */
-export const goalOf = (i: number, T: number) => targetOf(i) * (!CONTRACTS[i].book && T > 200 ? 2 : 1);
 export function targetOf(i: number): number {
   if (i === CUSTOM || !changed || !base) return CONTRACTS[i].target;
   // The trial shifts ask for this target too, so give them a placeholder while they run.

@@ -35,7 +35,7 @@ const GROUPS: [string, string, string[]][] = [
 ];
 const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
 
-export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, onClose }: { play: Pick<Save, 'hand' | 'T' | 'clock' | 'tips' | 'starts'>; onPlay: (p: Partial<Save>) => void; cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onClose: () => void }) {
+export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, onWeek, onClose }: { play: Pick<Save, 'hand' | 'T' | 'clock' | 'tips' | 'starts'>; onPlay: (p: Partial<Save>) => void; cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onWeek: () => void; onClose: () => void }) {
   const top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); }, []);
   const set = (id: string, v: number | null) => { const n = { ...cfg }; if (v === null) delete n[id]; else n[id] = v; onChange(n); };
   const num = (id: string) => <Num key={id} id={id} cfg={cfg} set={set} />, H = 'text-[19px] font-extrabold', th = 'text-[13px] font-bold text-mute text-right leading-tight', any = Object.keys(cfg).length > 0 || rule !== 'fifo';
@@ -48,6 +48,7 @@ export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, on
       <section><h2 className={H}>Clock while you work a bay</h2><p className="text-[14px] text-mute mb-2">Paused gives you time to think. Live is hardest.</p><div className="seg">{([['pause', 'Paused'], ['half', 'Half'], ['live', 'Live']] as const).map(([t, n]) => <button key={t} aria-pressed={play.clock === t} onClick={() => onPlay({ clock: t })}>{n}</button>)}</div></section>
       <section><h2 className={H}>Starting orders</h2><p className="text-[14px] text-mute mb-2">Choosing when to start keeps the floor clear, but it is one more thing to watch. Rush orders always ask you.</p><div className="seg">{([['auto', 'By themselves'], ['me', 'I start them']] as const).map(([k, n]) => <button key={k} aria-pressed={play.starts === k} onClick={() => onPlay({ starts: k })}>{n}</button>)}</div></section>
       <section><h2 className={H}>Queue rule</h2><p className="text-[14px] text-mute mb-2">What each bay works on next. You can change it for a single bay during the shift.</p><RulePicker value={rule} onPick={onRule} /></section>
+      <section><h2 className={H}>Weekly plan</h2><p className="text-[14px] text-mute mb-2">An extra challenge. Choose the day each order starts, then run five days. It has no Easy level.</p><button className="btn" onClick={onWeek}>Plan a week</button></section>
       <section><h2 className={H}>Tutorial</h2><p className="text-[14px] text-mute mb-2">Short popups that explain the shift and each bay once.</p><button className="btn" disabled={!play.tips.length} onClick={() => onPlay({ tips: [] })}>{play.tips.length ? 'Show it again' : 'On for the next shift'}</button></section>
     </div>
     <details className="mt-7 border-t border-line pt-4"><summary className="btn inline-flex cursor-pointer">Shop numbers, advanced</summary>
