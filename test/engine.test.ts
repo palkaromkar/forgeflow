@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decline, WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
 import { restore, fresh } from '../src/save.ts';
+import { tourFor } from '../src/tours.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, GLOBAL, PRESETS, cycleFor, WORK, setupFor } from '../src/engine.ts';
 const run = (o: any, each?: (s: Sim) => void) => { const s = createSim(o); while (!s.over) { s.orders.forEach(x => release(s, x.id)); if (s.st.lathe.wear > 58) dress(s); each?.(s); step(s); } return s; };
@@ -195,6 +196,12 @@ test('a rush order can be declined until it starts, and the debrief replays resp
   const again = createSim({ contract: 7, declined: s.declined }); assert.deepEqual(again.orders.map(o => o.id), s.orders.map(o => o.id));
   while (!s.over) step(s); assert.equal(rankTools(s).length > 0, true);
   const started = createSim({ contract: 7 }); while (started.t < rush.arr + 1) step(started); release(started, rush.id); decline(started, rush.id); assert.equal(demand(started), before, 'too late once accepted');
+});
+test('each tutorial popup shows once, and names the station the player works at', () => {
+  const s = createSim({ contract: 7, modes: { asm: 'hands' } }), a = tourFor(s, null, [], 'auto')!;
+  assert.equal(a.key, 'start'); assert.match(a.tips[0].title, /Assembly/);
+  assert.equal(tourFor(s, null, ['start'], 'auto')!.key, 'kit'); assert.equal(tourFor(s, null, ['start', 'kit'], 'auto'), null);
+  assert.equal(tourFor(s, 'asm', ['all'], 'auto'), null);
 });
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }

@@ -1,36 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CONTRACTS, LEDGER, PARTS, type Sim, type StationId } from './engine.ts';
-
-/** One tutorial popup. `at` names the element with that data-tour value, which stays lit while the rest dims. */
-export interface Tip { at?: string; title: string; text?: string; steps?: string[] }
-export interface Tour { key: string; tips: Tip[] }
-
-const BENCH: Record<Exclude<StationId, 'qc'>, Tip> = {
-  lathe: { title: 'How the lathe works', steps: ['Hold "Hold to cut" on Rough. The marker moves right as the bar gets thinner.', 'At the blue zone, switch to Fine and keep cutting.', 'Let go in the green zone, then tap Done.'] },
-  forge: { title: 'How forging works', steps: ['The billet heats up by itself. Watch the marker move right.', 'Tap "Press strike" while the marker is in the orange zone.', 'Too early closes the dies badly. Too late ruins the steel.'] },
-  cast: { title: 'How casting works', steps: ['Wait until the melt cools into the pour range at the top.', 'Hold and let go of "Hold to tilt" to keep the marker in the orange band.', 'Stay steady until the mould is full.'] },
-  mill: { title: 'How the VMC works', steps: ['Tap "Touch off" when the probe lines up with the green edge.', 'Tap "Start cycle".', 'Hold and let go of "Hold to raise feed" to keep the marker in the band.'] },
-  weld: { title: 'How welding works', steps: ['Tap "Hold to speed up" to start the torch.', 'Hold and let go to keep the marker in the purple band.', 'Stay in the band until the seam is closed.'] },
-  asm: { title: 'How assembly works', steps: ['Hold "Hold to press". The bearing slides down onto the shaft.', 'Let go when the marker is inside the purple band.', 'Tap the four bolts. The blue one is next.'] },
-};
-
-/** The next popup this player has not seen, or null. Each one shows once. */
-export function tourFor(sim: Sim, bench: StationId | null, seen: string[]): Tour | null {
-  const need = (k: string) => !seen.includes(k) && !seen.includes('all');
-  if (sim.over) return null;
-  if (bench) return bench !== 'qc' && need(`bench-${bench}`) ? { key: `bench-${bench}`, tips: [BENCH[bench]] } : null;
-  if (need('shift')) return { key: 'shift', tips: [
-    { at: 'status', title: 'Your goal', text: 'Ship every order before it is due. This bar shows the time left, the parts shipped and your profit.' },
-    { at: 'tickets', title: 'Orders arrive here', text: sim.plan ? 'Each card is one order. Planned orders start by themselves on their day. The boxes show how many of its parts are at each bay.' : 'Each card is one order. Tap Release to send raw metal to its first bay. The boxes show how many of its parts are at each bay.' },
-    { title: 'Follow one order', text: 'Arrows show the route of the order you follow, and tags like "3 → QC" show parts on the move. Tap a card to follow it. Tap it again to see every order.' },
-    { at: 'bay', title: 'Bays do the work', text: 'Each label shows what a bay is doing and how many parts are there. Coloured numbers give the order of the stops. Tap a bay to run it by hand or on Auto-Run.' },
-    { title: 'Watch for blue', text: 'When something needs you, a blue button appears. Everything else runs by itself. You can read this again from the pause menu.' },
-  ] };
-  if (CONTRACTS[sim.contract].bays.includes('asm') && need('kit')) return { key: 'kit', tips: [{ at: 'tickets', title: 'A gearbox is two parts', text: 'Its housing and its shaft are made on separate routes, so the card has a row for each. Assembly joins one housing and one shaft. If either is missing, it waits.' }] };
-  const rush = sim.orders.find(o => o.rush && !o.parent && o.rel === null && o.arr <= sim.t);
-  if (rush && need('rush')) return { key: 'rush', tips: [{ at: 'tickets', title: 'A rush order', text: `A customer wants ${rush.qty} × ${PARTS[rush.part].name} quickly and pays ${Math.round(LEDGER.premium * 100)}% more. It can delay your other orders. Accept it or decline it. Declining costs nothing but the sale.` }] };
-  return null;
-}
+import type { Tour } from './tours.ts';
 
 export default function TourBox({ tour, onDone, onSkip }: { tour: Tour; onDone: () => void; onSkip: () => void }) {
   const [i, setI] = useState(0), box = useRef<HTMLDivElement>(null), [r, setR] = useState<{ x: number; y: number; w: number; h: number; H: number } | null>(null), tip = tour.tips[i], next = useRef<HTMLButtonElement>(null);

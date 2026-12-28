@@ -38,4 +38,6 @@ input { font-size: 16px; }
 @keyframes pulse2 { 50% { box-shadow: 0 0 0 7px rgba(29,111,226,.25) } }
 .ram { animation: ram .9s infinite } .arc { animation: flash .22s infinite } .puff { animation: puff 2.4s linear infinite } .sway { animation: sway 5s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100% }
 .rise { animation: rise 3s forwards } .shake { animation: shake .16s 3 } .stripe { animation: stripe .16s linear infinite } .nudge { animation: pulse2 1.3s infinite }
+@keyframes hop { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-12px) } } @keyframes glow { 50% { stroke-opacity: .35; fill-opacity: .12 } }
+.hop { animation: hop .9s ease-in-out infinite } .glow { animation: glow 1.1s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01s !important; animation-iteration-count: 1 !important } .rise { animation: none } }

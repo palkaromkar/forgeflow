@@ -10,9 +10,9 @@ Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spe
 | `src/Campus.tsx` | Isometric campus, pan and zoom, station labels |
 | `src/Tolerance.tsx` | Part drawings, magnified limits, fit diagram and QC charts |
 | `src/Bench.tsx` | Six hands-on workbenches and the changeover view |
-| `src/Vsm.tsx` | Value stream map with the standard symbols |
+| `src/Vsm.tsx` | Value stream map with the standard symbols, drawn top to bottom on narrow screens so it always fits |
 | `src/Plan.tsx` | Weekly plan: order book, capacity grid, plan against actual |
-| `src/Tour.tsx` | Tutorial popups, each shown once |
+| `src/Tour.tsx`, `src/tours.ts` | Tutorial popups, each shown once, and the rules for when |
 | `src/App.tsx` | Setup, shift, debrief |
 | `src/save.ts` | Save format and loading older saves |
 | `src/platform.ts` | The only file that touches the device: storage, vibration, background, back button |
@@ -20,7 +20,7 @@ Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spe
 Cycle times, prices, defect rates and targets are our own balancing values, not from the documents.
 
 ## Item flow
-Order arrives → release its ticket to the first bay → queue → changeover if the part differs from the last one → process → pallet of three → next bay → QC → truck.
+Order arrives → it starts at the first bay by itself (Settings can hand this to the player; rush orders always ask) → queue → changeover if the part differs from the last one → process → pallet of three → next bay → QC → truck.
 
 | Part | Route |
 |---|---|
