@@ -123,11 +123,12 @@ function Swap({ x, y, p, prev, next }: { x: number; y: number; p: number; prev: 
     {p > 0.68 && <g transform={`translate(${a + 20} ${b - 14}) rotate(${p * 2200})`}><rect x="-3" y="-2" width="6" height="26" rx="3" fill="#f59e0b" /><circle r="7" fill="#f59e0b" /><circle r="3" fill="#fff" /></g>}</g>;
 }
 /** One leg of a route: a soft band with arrowheads pointing the way the parts go. */
-function Leg({ pts, colour, strong, scale }: { pts: [number, number][]; colour: string; strong: boolean; scale: number }) {
+// Redrawn only when it changes, not on every frame.
+const Leg = memo(function Leg({ pts, colour, strong, scale }: { pts: [number, number][]; colour: string; strong: boolean; scale: number }) {
   const line = pts.map(p => p.join(',')).join(' '), heads = pts.slice(1).flatMap((p, i) => { const q = pts[i], dx = p[0] - q[0], dy = p[1] - q[1], len = Math.hypot(dx, dy), n = Math.max(len > 26 ? 1 : 0, Math.round(len / 95)); return Array.from({ length: n }, (_, k) => { const f = (k + 0.5) / n; return { x: q[0] + dx * f, y: q[1] + dy * f, r: (Math.atan2(dy, dx) * 180) / Math.PI }; }); });
   return <g><polyline points={line} fill="none" stroke="#fff" strokeWidth={(strong ? 13 : 7) * scale} strokeLinejoin="round" strokeLinecap="round" opacity=".85" /><polyline points={line} fill="none" stroke={colour} strokeWidth={(strong ? 7 : 3) * scale} strokeLinejoin="round" strokeLinecap="round" opacity={strong ? 0.55 : 0.7} />
     {heads.map((h, i) => <path key={i} transform={`translate(${h.x} ${h.y}) rotate(${h.r}) scale(${(strong ? 1.1 : 0.65) * scale})`} d="M-8 -11L11 0L-8 11L-3 0z" fill={colour} stroke="#fff" strokeWidth="2" />)}</g>;
-}
+}, (a, b) => a.colour === b.colour && a.strong === b.strong && a.scale === b.scale && a.pts.join() === b.pts.join());
 /** What Assembly is missing before it can start. */
 const shortOf = (sim: Sim) => { const has = (p: PartId) => sim.st.asm.q.some(q => sim.units.find(u => u.id === q)?.part === p); return !has('shaft') ? 'Needs a shaft' : !has('housing') ? 'Needs a housing' : 'Idle'; };
 export interface Route { part: PartId; strong: boolean }
@@ -170,19 +171,30 @@ export default function Campus({ sim, bays, selected, onSelect, quiet, nudge, aw
     const [a, b] = iso(...p);
     return <g key={u.id} opacity={family.size && !family.has(u.order) ? 0.35 : 1} transform={`translate(${a.toFixed(1)} ${b.toFixed(1)})`}><path d="M-17 4l17 -8 17 8 -17 8z" fill="#b98a56" /><path d="M-17 4l17 8v4l-17 -8zM0 12l17 -8v4l-17 8z" fill="#8c6238" /><g transform="translate(0 -5)"><PartShape part={u.part} /></g>{u.reworked && <path d="M12 -27l9 15h-18z" fill="#b45309" stroke="#fff" strokeWidth="1.5" />}</g>;
   });
+  // The shop's flow: one quiet arrow for each hop the contract uses. A hop takes the part's colour while a pallet is on it.
+  const hops = new Map<string, { a: string; b: string; live: PartId | null }>();
+  if (!quiet && !routes.length) {
+    for (const part of new Set(sim.orders.map(o => o.part))) for (const f of flowsOf(part)) { const stops = ['raw', ...f.route, 'dock']; stops.slice(1).forEach((b, i) => hops.set(`${stops[i]}>${b}`, { a: stops[i], b, live: null })); }
+    for (const u of sim.units) if (u.loc === 'move') hops.set(`${u.from}>${u.to}`, { a: u.from, b: u.to, live: u.part });
+  }
+  const flow = [...hops.entries()].sort((p, q) => +!!p[1].live - +!!q[1].live), wide = Math.max(1, Math.min(1.7, 0.75 / k));
+  // Stations this contract does not use, unless a working one stands on that spot.
+  const spare = IDS.filter(id => { const [x, y] = at(sim, id); return !bays.includes(id) && !bays.some(b => { const [p, q] = at(sim, b); return Math.abs(p - x) < 2.4 && Math.abs(q - y) < 1.8; }); });
   const recent = quiet ? [] : sim.events.filter(e => e.st && sim.t - e.t < 3 && ['scrap', 'rework', 'jidoka'].includes(e.kind));
   return <div data-map ref={box} className="absolute inset-0 overflow-clip" style={{ background: '#a7d489' }}>
     <svg width="100%" height="100%" className={quiet ? '' : 'cursor-grab touch-none'} {...(quiet ? {} : moves)} aria-label="Factory campus" role="img">
       <g transform={`translate(${tx} ${ty}) scale(${k})`}>
         <Ground />{TREES.filter((t, i) => (t[1] < 0 || t[0] < 0) && (quiet || i % 3 === 0)).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}
         <g><Shadow x={RAW[0]} y={RAW[1]} w={1.3} d={1.5} />{[0, 1, 2].map(l => [0, 1, 2 - l].slice(0, 3 - l).map((_, i) => <Box key={`${l}${i}`} x={RAW[0] + l * 0.18 + i * 0.4} y={RAW[1]} z={l * 0.28} w={0.32} d={1.5} h={0.26} c="#9fb0c3" />))}</g>
+        <g data-flow opacity={target ? 0.45 : 1} style={{ transition: 'opacity .3s' }}>{flow.map(([key, h]) => <Leg key={key} pts={pathOf(sim, h.a, h.b).map(p => iso(p[0], p[1]))} colour={h.live ? PART_COLOUR[h.live] : '#64748b'} strong={false} scale={wide * (h.live ? 1.7 : 1.35)} />)}</g>
         {routes.flatMap(r => flowsOf(r.part).map(f => ({ ...r, f }))).map((r, n) => { const stops = ['raw', ...r.f.route, 'dock'], o = (n % 3 - 1) * 0.13; return <g key={r.f.key} opacity={r.strong ? 1 : 0.55}>{stops.slice(1).map((b, i) => <Leg key={b} pts={pathOf(sim, stops[i], b).map(p => iso(p[0], p[1] + o))} colour={PART_COLOUR[i >= r.f.route.length - 1 ? r.part : r.f.from]} strong={r.strong} scale={Math.max(1, Math.min(1.7, 0.75 / k))} />)}</g>; })}
         {[...IDS].sort((a, b) => at(sim, a)[0] + at(sim, a)[1] - at(sim, b)[0] - at(sim, b)[1]).map((id, i) => { const [x, y] = at(sim, id), m = sim.st[id], set = m.phase === 'setup' && m.downLeft <= 0, cur = set && sim.units.find(u => u.id === m.cur); const mine = !quiet && m.mode === 'hands', call = target === id; return bays.includes(id) ? <g key={id} opacity={target && !call ? 0.42 : 1} style={{ transition: 'opacity .3s' }}>{mine && <><Flat x={x - 0.35} y={y - 0.1} w={3.05} d={2.6} fill="#1d6fe2" fillOpacity={call ? 0.26 : 0.1} stroke="#1d6fe2" strokeWidth={call ? 7 : 3} strokeLinejoin="round" className={call ? 'glow' : ''} /></>}{quiet ? <Zone x={x} y={y + 1.65} /> : !mine && <Flat x={x} y={y + 1.65} w={2.5} d={0.72} fill="#e6dfd0" />}<Machines id={id} x={x} y={y} phase={m.downLeft > 0 ? 'down' : m.phase} />{cur && <Swap x={x} y={y} p={1 - m.rem / m.total} prev={m.prev} next={cur.part} />}{(quiet || set || m.phase === 'run' || mine) && <Worker x={set ? x + 1.7 : x - 0.3} y={set ? y + 1.75 : y + 1.1} c={['#ea580c', '#1d6fe2', '#0e7490', '#7c3aed', '#15803d'][i % 5]} />}</g>
-          : !quiet ? null : <Flat key={id} x={x} y={y} w={2.4} d={1.8} fill="#fff" fillOpacity=".25" stroke="#b6bfca" strokeWidth="2" strokeDasharray="6 9" />; })}
+          : !quiet ? (spare.includes(id) ? <g key={id} data-spare={id} opacity=".2" style={{ filter: 'grayscale(1)' }}><Machines id={id} x={x} y={y} phase="idle" /></g> : null) : <Flat key={id} x={x} y={y} w={2.4} d={1.8} fill="#fff" fillOpacity=".25" stroke="#b6bfca" strokeWidth="2" strokeDasharray="6 9" />; })}
         <Truck away={!!away} />{quiet && <Worker x={14.1} y={4.6} c="#1d6fe2" hat="#fff" />}<g opacity={target ? 0.8 : 1}>{units}</g>
         {TREES.filter((t, i) => t[1] >= 0 && t[0] >= 0 && (quiet || i % 3 === 1)).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}
       </g>
     </svg>
+    {!quiet && spare.map(id => { const [x, y] = at(sim, id), [a, b] = iso(x + 1.1, y + 0.9, 0.6); return <span key={id} className="absolute text-[13px] font-semibold text-mute whitespace-nowrap pointer-events-none" style={{ left: tx + a * k, top: ty + b * k, transform: 'translate(-50%,-50%)', opacity: target ? 0 : 0.85 }}>{STATIONS[id].name}</span>; })}
     {!quiet && bays.map(id => {
       const [x, y] = at(sim, id), lit = routes.find(r => r.strong), step = lit ? Math.max(...flowsOf(lit.part).map(f => f.route.indexOf(id))) : -1, front = y > 3.75, call = target === id, m = sim.st[id], mine = m.mode === 'hands', n = load(sim, id), cap = sim.tools.kanban ? capOf(sim, id) : id === 'asm' ? 6 : 4, p = m.downLeft > 0 ? 'down' : m.phase;
       // Back-row labels sit above their machine and front-row ones below it, so they don't hide each other.

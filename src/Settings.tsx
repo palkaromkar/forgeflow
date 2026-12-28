@@ -20,7 +20,7 @@ function Num({ id, cfg, set }: { id: string; cfg: Config; set: (id: string, v: n
   const f = FIELDS[id], now = f.get(), [text, setText] = useState<string | null>(null), diff = now !== f.def;
   const v = text === null || !text.trim() ? NaN : Number(text), bad = text !== null && text.trim() !== '' && !(v >= f.min && v <= f.max);
   return <span className="block"><input inputMode="decimal" value={text ?? String(now)} aria-label={`${f.label}, ${f.unit}`} aria-invalid={bad} title={`Default ${f.def}. Allowed ${f.min} to ${f.max}.`}
-    onFocus={e => { setText(String(cfg[id] ?? now)); const el = e.currentTarget; requestAnimationFrame(() => el.select()); }} onBlur={() => setText(null)}
+    onFocus={e => { setText(String(cfg[id] ?? now)); const el = e.currentTarget; requestAnimationFrame(() => { if (document.activeElement === el) el.select(); }); }} onBlur={() => setText(null)}
     onChange={e => { const t = e.target.value.replace(',', '.'), n = Number(t); setText(t); if (!t.trim()) set(id, null); else if (n >= f.min && n <= f.max) set(id, n === f.def ? null : n); }}
     className="num w-full min-w-0 min-h-[44px] rounded-lg border-2 px-1.5 text-right font-bold" style={{ borderColor: bad ? '#dc2626' : diff ? '#1d6fe2' : '#d5dce6', background: diff ? '#eff6ff' : '#fff' }} />
     {bad && <span className="block text-[13px] font-bold text-bad text-right">{f.min} to {f.max}</span>}</span>;

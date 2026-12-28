@@ -3,7 +3,7 @@ import TourBox from './Tour.tsx';
 import { tourFor } from './tours.ts';
 import { platform } from './platform.ts';
 import { KEY, restore, type Next, type Round, type Save } from './save.ts';
-import { Drawing, MeasureChart } from './Tolerance.tsx';
+import { MeasureChart } from './Tolerance.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFECTS, CONTRACTS, CONTRACT_ORDER, CUSTOM, CUSTOM_BAYS, DAY, DAYS, WEEK, goalOf, addBay, flowsOf, setCustom, type Custom, IDS, NO_TOOLS, doNext, rankTools, unitOf, PARTS, STATIONS, createSim, cycleOf, cycleFor, demand, dress, load, onItsWay, routeOf, price, release, decline, LEDGER, report, startRun, step, takt, type Mode, type PartId, type Defect, type Report, type Sim, type StationId, type ToolId, type Tools, TIMES, compareRules, configure, isChanged, queueOf, ruleOf, type Rule } from './engine.ts';
 import Settings, { RULE, RulePicker } from './Settings.tsx';
@@ -101,7 +101,7 @@ export default function App({ saved }: { saved: string | null }) {
 
   const sim = s.sim, c = CONTRACTS[sim.contract], tk = takt(sim), r = report(sim), m = sel && sim.st[sel], inUse = sel && c.bays.includes(sel);
   const tickets = sim.orders.filter(o => !o.parent && o.arr <= sim.t && o.good < o.qty).sort((a, b) => (a.rel === null ? 0 : 1) - (b.rel === null ? 0 : 1) || a.due - b.due), firm = sim.orders.filter(o => !o.parent && !o.rush && o.arr > sim.t && o.arr <= sim.t + 45), upcoming = sim.orders.find(o => !o.parent && o.arr > sim.t);
-  // Routes stay hidden until the player taps an order.
+  // Tapping an order shows its own route in place of the shop's quiet flow arrows.
   const shown = tickets.find(o => o.id === focus);
   const routes = shown ? [{ part: shown.part, strong: true }] : [];
   // The single most useful thing to do right now.
@@ -197,8 +197,7 @@ function Setup({ save: s, set, onStart }: { save: Save; set: (p: Partial<Save>) 
   const detail = <div className={wide ? '' : 'px-1 pt-1 pb-3'}>{pick === CUSTOM ? <Builder custom={s.custom} route={route} change={change} target={goalOf(CUSTOM, s.T)} /> : <>{wide && <h2 className="text-[24px] font-extrabold leading-tight">{c.name}</h2>}<p className="mt-1 text-[16px]">{c.blurb}</p>
       <ul className="mt-3 grid gap-2">{parts.map(p => <li key={p} className="flex items-center gap-2"><PartIcon part={p} size={32} /><span><b className="block text-[15px] leading-tight">{PARTS[p].name}</b><span className="text-[14px] text-mute">{PARTS[p].kit ? <>{flowsOf(p).map(f => <span key={f.key} className="block">{PARTS[f.from].name}: {path(f.route.slice(0, -2))}</span>)}<span className="block">Then {path(PARTS[p].route)}</span></> : path(PARTS[p].route)}</span></span></li>)}</ul></>}
     {!empty && <p className="mt-4 rounded-xl bg-wash px-3 py-2.5 text-[15px]">{pick !== CUSTOM && <>Target profit <b className="num">{usd(goalOf(pick, s.T))}</b>. </>}{hand ? <>You run <b>{STATIONS[hand].name}</b> by hand and the rest runs itself.</> : 'Every bay runs itself.'} {pick === WEEK ? 'Five days, one minute each.' : `The shift is ${s.T / 60} minutes.`}</p>}
-    <button className="btn go !min-h-[54px] w-full mt-3 text-[17px]" disabled={empty} onClick={() => onStart(pick, hand)}>{empty ? 'Add a bay to start' : pick === WEEK ? 'Plan the week' : 'Start shift'}</button>
-    {pick !== CUSTOM && <details className="mt-3"><summary className="min-h-[44px] flex items-center justify-center text-[15px] font-bold text-cobalt cursor-pointer">Part drawings and tolerances</summary><div className="mt-2 grid gap-3">{[...new Set(c.orders.flatMap(o => [...(PARTS[o[0]].kit ?? []), o[0]]))].map(p => <Drawing key={p} part={p} />)}</div></details>}</div>;
+    <button className="btn go !min-h-[54px] w-full mt-3 text-[17px]" disabled={empty} onClick={() => onStart(pick, hand)}>{empty ? 'Add a bay to start' : pick === WEEK ? 'Plan the week' : 'Start shift'}</button></div>;
   return <div className="absolute inset-0 overflow-y-auto grid grid-cols-[minmax(0,1fr)] place-items-center p-3" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}><div className="bg-white rounded-2xl shadow-xl w-full max-w-[940px] p-4 sm:p-6">
     <div className="flex items-center justify-between gap-2"><h1 className="text-[26px] sm:text-[32px] leading-tight font-extrabold tracking-tight">Pick a contract<span className="block text-[15px] font-bold tracking-normal mt-0.5"><span className="num">{total}/{CONTRACT_ORDER.length * 3}</span> stars</span></h1><button className="btn shrink-0" onClick={() => set({ screen: 'settings', contract: pick })}>Settings</button></div>
     {isChanged() && <p className="mt-2 rounded-xl bg-[#eff6ff] px-3 py-2 font-semibold">You are using your own settings, so stars from these shifts don't count.</p>}

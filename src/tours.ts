@@ -21,7 +21,7 @@ export function tourFor(sim: Sim, bench: StationId | null, seen: string[], start
   const yours = CONTRACTS[sim.contract].bays.find(b => sim.st[b].mode === 'hands');
   if (need('start')) return { key: 'start', tips: [
     ...(yours ? [{ at: 'you', title: `You work at ${STATIONS[yours].name}`, text: 'This is your station. When a part is ready for you, it turns solid blue with an arrow above it. Tap it to start. The other machines run by themselves.' }] : [{ title: 'The shop runs itself', text: 'You look after the orders. Tap any machine to see what it is doing, or to run it by hand.' }]),
-    { at: 'tickets', title: 'Orders arrive here', text: `${sim.plan ? 'Planned orders start on their day.' : starts === 'me' ? 'Tap the blue button to start an order.' : 'Orders start by themselves.'} Tap a card to see the route its parts take. Tap it again to hide the route.` },
+    { at: 'tickets', title: 'Orders arrive here', text: `${sim.plan ? 'Planned orders start on their day.' : starts === 'me' ? 'Tap the blue button to start an order.' : 'Orders start by themselves.'} Arrows show where parts go next. Tap a card to follow only that order. Greyed-out machines are not used in this contract.` },
     { at: 'status', title: 'Your goal', text: 'Ship the orders before they are due and end with a profit. Costs come first, so profit starts below zero.' },
   ] };
   if (CONTRACTS[sim.contract].bays.includes('asm') && need('kit')) return { key: 'kit', tips: [{ at: 'tickets', title: 'A gearbox is two parts', text: 'Its housing and its shaft are made on separate routes, so the card has a row for each. Assembly joins one housing and one shaft. If either is missing, it waits.' }] };
