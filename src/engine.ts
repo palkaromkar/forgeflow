@@ -120,7 +120,7 @@ const distance = (s: Sim, a: string, b: string) => pathOf(s, a, b).reduce((n, p,
 
 export const LEDGER = { late: 0.3, premium: 0.25, holding: 2.5, fluid: 0.15 };
 /** What Easy changes: how often runs and raw stock go bad, changeover time, time to the due date and the late penalty, each as a share of Normal. Nothing breaks down. */
-export const EASY = { defects: 0.2, setup: 0.3, due: 1.6, late: 0.5 };
+export const EASY = { defects: 0.3, setup: 0.5, due: 1.5, late: 0.3, goal: 0.95, unlucky: 2 };
 export const TIMES = { speed: 2.8, cellSpeed: 4.2, pallet: 3, metres: 2, setupHands: 4, setupAuto: 8, smed: 0.45, dress: 3, down: 12, wear: 7, stock: 0.07, poka: 0.35, tpm: 0.4, cap: 2 };
 /** Good process windows for the hands-on benches: °C, °C, inches per minute, mm per tooth, kN. */
 export const WIN = { forge: [1100, 1230], cast: [680, 750], weld: [14, 19], weldAl: [24, 30], mill: [0.08, 0.13], asm: [14, 20] };
@@ -152,7 +152,7 @@ export interface Sim {
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
   plan?: Plan; calm?: boolean; easy?: boolean; /** Rush orders the player turned down. */ declined?: number[];
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
-  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>>; /** Seconds Assembly stood with an order to build, by what was missing. */ short?: Short };
+  m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>>; /** Seconds Assembly stood with an order to build, by what was missing. */ short?: Short; /** Random defects so far, counted on Easy only. */ unlucky?: number };
   events: Ev[]; seq: number;
 }
 
@@ -277,7 +277,10 @@ function autoResult(s: Sim, id: StationId, u: Unit): Partial<Unit> {
   const m = s.st[id], n = IDS.indexOf(id) + (u.reworked ? 10 : 0);
   const first = routeOf(u)[0] === id && !u.comps;
   const p = STATIONS[id].fail * riskOf(u.part) * (s.tools.poka ? TIMES.poka : 1) * (s.easy ? EASY.defects : 1) + (id === 'lathe' && m.wear > 60 ? 0.35 : 0) + (first && u.stockBad && !u.reworked ? 1 : 0);
-  const bad = !s.calm && roll(s.seed, u.order, u.idx, n) < p, kind = roll(s.seed, u.order, u.idx, n + 40);
+  let bad = !s.calm && roll(s.seed, u.order, u.idx, n) < p;
+  // Easy caps bad luck, so a run of hidden defects cannot sink a shift. A worn tool still cuts bad parts.
+  if (bad && s.easy && !(id === 'lathe' && m.wear > 60)) { const n = s.m.unlucky ?? 0; if (n >= EASY.unlucky) bad = false; else s.m.unlucky = n + 1; }
+  const kind = roll(s.seed, u.order, u.idx, n + 40);
   const part = PARTS[u.part];
   if (id === 'lathe') {
     // As the tool wears it cuts less, so good parts drift larger well before they fail.
@@ -506,7 +509,7 @@ export function report(s: Sim): Report {
     ['jidoka', `Hidden defects wasted ${m.wastedRuns} later machine ${m.wastedRuns === 1 ? 'run' : 'runs'} ($${Math.round(m.wasted)}). Jidoka stops them where they start.`],
     ['flow', `Finished parts sat ${Math.round(total('outT') / Math.max(1, m.shipped))} s each waiting for their pallet to fill. One-piece flow sends each part straight on.`],
     ['smed', `Changeovers took ${Math.round(total('setup'))} s of machine time. SMED moves most of that work outside the stop.`],
-    ['poka', `${m.scrapped + m.reworked} parts were scrapped or reworked. Poka-yoke fixtures stop the usual mistakes.`],
+    ['poka', `${m.scrapped + m.reworked} ${m.scrapped + m.reworked === 1 ? 'part was' : 'parts were'} scrapped or reworked. Poka-yoke fixtures stop the usual mistakes.`],
     ['kanban', `Queues peaked at ${peak} parts. A Kanban cap keeps that work off the floor.`],
     ['cell', `Parts travelled ${Math.round(m.dist)} m. A cell puts the bays in route order.`],
     ['tpm', `Bays stood ${Math.round(total('down'))} s for repairs and tool changes. TPM prevents most of it.`],
@@ -649,9 +652,14 @@ export function configure(c: Config) {
 }
 /** Profit target for a shift of this length. */
 export const goalOf = (i: number, T: number, easy = false) => (easy && !CONTRACTS[i].book ? easyGoal(i) : targetOf(i)) * (!CONTRACTS[i].book && T > 200 ? 2 : 1);
-/** On Easy: about two thirds of what the shop earns by itself with no lean tools, and never above the Normal target. */
+/** On Easy: 95% of a good shift with the lean tools in, so round 1 usually falls short and a good tool closes the gap. Starters stay winnable in round 1. */
 function easyGoal(i: number): number {
-  if (easyGoals[i] === undefined) { easyGoals[i] = 0; const by = [15, 16, 17].reduce((n, seed) => n + report(replay({ contract: i, seed, easy: true })).profit, 0) / 3; easyGoals[i] = Math.max(50, Math.min(targetOf(i), Math.round(by * 0.065) * 10)); }
+  if (easyGoals[i] === undefined) {
+    easyGoals[i] = 0;
+    const tools = { flow: true, kanban: false, jidoka: true, smed: true, poka: true, tpm: true, cell: true, heijunka: true };
+    const best = Math.max(...[15, 16, 17].map(seed => report(replay({ contract: i, seed, easy: true, tools })).profit)), goal = Math.max(50, Math.round(best * EASY.goal / 10) * 10);
+    easyGoals[i] = CONTRACTS[i].stars === 1 ? Math.min(targetOf(i), goal) : goal;
+  }
   return easyGoals[i]!;
 }
 /** Profit target of a contract. With changed settings it moves with what a good shift would now earn. */

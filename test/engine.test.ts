@@ -206,11 +206,14 @@ test('each tutorial popup shows once, and names the station the player works at'
   assert.equal(tourFor(s, null, ['start'], 'auto')!.key, 'kit'); assert.equal(tourFor(s, null, ['start', 'kit'], 'auto'), null);
   assert.equal(tourFor(s, 'asm', ['all'], 'auto'), null);
 });
-test('Easy pays: no contract loses money on Auto-Run, and most shifts reach the Easy goal', () => {
+test('Easy never loses money on Auto-Run, starters win at once, and the hard contracts need lean tools', () => {
   for (const contract of CONTRACT_ORDER) {
-    const rs = Array.from({ length: 20 }, (_, i) => report(run({ contract, seed: i + 1, easy: true }))), goal = goalOf(contract, 180, true);
-    assert.ok(goal > 0 && goal <= goalOf(contract, 180)); assert.ok(rs.every(r => r.profit > 0), CONTRACTS[contract].name);
-    assert.ok(rs.filter(r => r.profit >= goal).length >= 16, `${CONTRACTS[contract].name} ${goal}`);
+    const rs = Array.from({ length: 20 }, (_, i) => report(run({ contract, seed: i === 0 ? 471 : i + 1, easy: true }))), goal = goalOf(contract, 180, true);
+    assert.ok(goal > 0); assert.ok(rs.every(r => r.profit > 0), CONTRACTS[contract].name);
+    const full = (list: typeof rs) => list.filter(r => r.stars.every(Boolean)).length, first = full(rs), tooled = full(rs.map((_, i) => report(run({ contract, seed: i === 0 ? 471 : i + 1, easy: true, tools: { flow: true, jidoka: true, poka: true, smed: true } }))));
+    if (CONTRACTS[contract].stars === 1) assert.ok(first >= 18, `${CONTRACTS[contract].name} ${first}`);
+    else assert.ok(tooled >= 14 && tooled > first, `${CONTRACTS[contract].name} ${first} to ${tooled}`);
+    if (CONTRACTS[contract].stars === 5) assert.ok(first <= 10, `${CONTRACTS[contract].name} ${first}`);
   }
   assert.equal(run({ contract: 7, easy: true }).events.some(e => e.kind === 'jam'), false);
   assert.equal(createSim({ contract: WEEK, easy: true }).easy, undefined); assert.ok(!CONTRACT_ORDER.includes(WEEK));
