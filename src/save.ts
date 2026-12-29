@@ -14,13 +14,12 @@ export function restore(text: string | null): Save {
   try {
     const s = JSON.parse(text ?? 'null'); if (s?.v !== 1) return { ...fresh };
     // A shift saved by an older version may lack totals that the screens now read, so only its results carry over.
-    if (s.sim && !('asm' in (s.sim.st ?? {}) && s.sim.m?.meas && s.sim.m?.scrapBy)) Object.assign(s, { sim: null, rounds: [], screen: 'setup' });
-    if (s.screen === 'plan' && !s.next) s.screen = 'setup';
+    if (s.sim && !('asm' in (s.sim.st ?? {}) && s.sim.m?.meas && s.sim.m?.scrapBy)) Object.assign(s, { sim: null, rounds: [] });
     if (s.custom) setCustom(s.custom);
     if (s.cfg) configure(s.cfg);
     const all: Save = { ...fresh, ...s };
-    // Every launch opens on the contract page. A shift that was still running can be resumed from there.
-    if (all.screen !== 'home') Object.assign(all, { screen: 'setup', next: null, ...((!all.sim || all.sim.over) && { sim: null, rounds: [] }) });
+    // Every launch opens on the landing page. A shift that was still running can be resumed from the contract page.
+    Object.assign(all, { screen: 'home', next: null, ...((!all.sim || all.sim.over) && { sim: null, rounds: [] }) });
     return all;
   } catch { return { ...fresh }; }
 }

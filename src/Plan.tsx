@@ -19,7 +19,7 @@ export default function Planner({ plan, tools, cap, rule, round, onPlan, onLock,
   const put = (i: number, d: number | null) => onPlan(plan.map((x, k) => (k === i ? d : x)));
   const lines = BOOK.map((j, i) => ({ j, i, d: plan[i], end: done[i + 1] })).filter(x => !x.j.rush).sort((a, b) => a.j.due - b.j.due || Number(!!a.j.flex) - Number(!!b.j.flex));
   const risky = lines.filter(x => x.d !== null && (x.end === undefined || dayOf(x.end) >= x.j.due)).length, wait = lines.filter(x => x.d === null).length, over = Object.values(dayLoad(WEEK, plan, tools)).flat().filter(x => x > 1).length;
-  return <div className="absolute inset-0 overflow-y-auto" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}><div className="max-w-[1040px] mx-auto p-3"><div className="bg-white rounded-2xl shadow-xl p-4 sm:p-6">
+  return <div className="absolute inset-0 overflow-y-auto"><div className="max-w-[1040px] mx-auto p-3"><div className="bg-white rounded-2xl shadow-xl p-4 sm:p-6">
     <div className="flex items-start justify-between gap-3"><h1 className="text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight">Plan the week{round > 1 && `, round ${round}`}</h1><button className="btn shrink-0" onClick={onBack}>Back</button></div>
     <p className="mt-1 max-w-[70ch]">Choose the day each order starts. Too early fills the floor and ties up cash, too late misses the due date. Once locked, orders start by themselves. Keep some room, because weeks rarely go to plan.</p>
     <div className="md:grid md:grid-cols-[1.15fr_1fr] gap-x-7 mt-3 md:mt-4">

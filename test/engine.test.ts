@@ -176,11 +176,11 @@ test('the forecast has no bad luck, and levelling the week beats starting it all
 });
 test('saves: junk starts fresh, old saves keep their stars, and a new save comes back whole', () => {
   for (const t of [null, '', '{', '[]', '{"v":9}']) assert.deepEqual(restore(t), fresh);
-  const old = restore(JSON.stringify({ v: 1, best: { 0: { profit: 900, stars: 3 } }, screen: 'play', sim: { st: { asm: {} }, m: {} } })); assert.equal(old.best[0].stars, 3); assert.equal(old.sim, null); assert.equal(old.screen, 'setup');
+  const old = restore(JSON.stringify({ v: 1, best: { 0: { profit: 900, stars: 3 } }, screen: 'play', sim: { st: { asm: {} }, m: {} } })); assert.equal(old.best[0].stars, 3); assert.equal(old.sim, null); assert.equal(old.screen, 'home');
   const mid = createSim({ contract: WEEK }); for (let i = 0; i < 40; i++) step(mid);
-  // A new launch opens on the contracts. A running shift is kept for resuming, a finished one is not.
-  const now = restore(JSON.stringify({ ...fresh, contract: WEEK, screen: 'play', plan: suggestPlan(WEEK), sim: mid })); assert.equal(now.screen, 'setup'); assert.deepEqual(now.sim, JSON.parse(JSON.stringify(mid)));
-  const over = restore(JSON.stringify({ ...fresh, screen: 'debrief', sim: run({ contract: 0 }) })); assert.equal(over.screen, 'setup'); assert.equal(over.sim, null);
+  // A new launch opens on the landing page. A running shift is kept for resuming, a finished one is not.
+  const now = restore(JSON.stringify({ ...fresh, contract: WEEK, screen: 'play', plan: suggestPlan(WEEK), sim: mid })); assert.equal(now.screen, 'home'); assert.deepEqual(now.sim, JSON.parse(JSON.stringify(mid)));
+  const over = restore(JSON.stringify({ ...fresh, screen: 'debrief', sim: run({ contract: 0 }) })); assert.equal(over.screen, 'home'); assert.equal(over.sim, null);
 });
 test('only the platform file touches the device, and nothing loads from the network', () => {
   for (const f of readdirSync(new URL('../src', import.meta.url))) { const t = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'); if (f !== 'platform.ts') assert.ok(!/localStorage|navigator\.|visibilitychange/.test(t), f); assert.ok(!/https?:\/\//.test(t), f); }
