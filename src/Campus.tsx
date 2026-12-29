@@ -1,40 +1,10 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Defs, Ground, Machine, Stock, Truck, U, iso, pts, shade } from './Art.tsx';
+import { Ground, Machine, PART_COLOUR, Pallet, PartShape, Stock, Tree, Truck, U, Worker, iso, pts } from './Art.tsx';
 import { moreFor, IDS, STATIONS, at, capOf, flowsOf, routeOf, pathOf, load, type PartId, type Sim, type StationId } from './engine.ts';
 
 const RAW: [number, number] = [0.5, 3], DOCK: [number, number] = [14.4, 3.2];
-export const PART_COLOUR: Record<PartId, string> = { bushing: '#0891b2', shaft: '#db2777', bracket: '#7c3aed', flange: '#ea580c', valve: '#1d6fe2', plate: '#0f766e', housing: '#a16207', gearbox: '#4338ca', custom: '#4d7c0f' };
 
 const Flat = ({ x, y, w, d, ...p }: { x: number; y: number; w: number; d: number } & Omit<React.SVGProps<SVGPolygonElement>, 'x' | 'y' | 'd'>) => <polygon points={pts([x, y], [x + w, y], [x + w, y + d], [x, y + d])} {...(p as any)} />;
-function Tree({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
-  const [a, b] = iso(x, y);
-  return <g transform={`translate(${a} ${b}) scale(${s})`}>
-    <ellipse cx="12" cy="3" rx="30" ry="12" fill="#4f7f3a" opacity=".35" /><rect x="-4" y="-22" width="8" height="24" rx="3" fill="#8a5a3c" />
-    <g className="sway"><circle cy="-46" r="27" fill="#5f9f4a" /><circle cx="-13" cy="-34" r="18" fill="#5f9f4a" /><circle cx="14" cy="-33" r="18" fill="#4e8a3c" /><circle cx="-7" cy="-54" r="17" fill="#7dba62" /></g>
-  </g>;
-}
-function Worker({ x, y, c, hat = '#facc15' }: { x: number; y: number; c: string; hat?: string }) {
-  const [a, b] = iso(x, y);
-  return <g transform={`translate(${a} ${b})`}><ellipse cy="1" rx="11" ry="5" fill="#182230" opacity=".18" /><rect x="-6" y="-14" width="5" height="14" rx="2" fill="#334155" /><rect x="1" y="-14" width="5" height="14" rx="2" fill="#334155" />
-    <rect x="-11" y="-29" width="5" height="15" rx="2.5" fill={shade(c, 0.8)} /><rect x="6" y="-29" width="5" height="15" rx="2.5" fill={shade(c, 0.7)} /><circle cx="-8.5" cy="-13" r="2.4" fill="#d9a066" /><circle cx="8.5" cy="-13" r="2.4" fill="#d9a066" /><rect x="-8" y="-31" width="16" height="19" rx="6" fill={c} /><rect x="-8" y="-24" width="16" height="3" fill="#fef08a" /><circle cy="-37" r="6.5" fill="#d9a066" /><path d="M-8 -38a8 8 0 0 1 16 0z" fill={hat} /><rect x="-10" y="-39" width="20" height="2.6" rx="1.3" fill={hat} /></g>;
-}
-
-export function PartIcon({ part, size = 28 }: { part: PartId; size?: number }) {
-  return <svg width={size} height={size} viewBox="-16 -20 32 32" aria-hidden="true"><PartShape part={part} /></svg>;
-}
-export function PartShape({ part }: { part: PartId }) {
-  const c = PART_COLOUR[part], d = shade(c, 0.72), l = shade(c, 1.3);
-  if (part === 'bushing') return <g><path d="M-10 -8v10a10 5 0 0 0 20 0v-10z" fill={c} /><ellipse cy="-8" rx="10" ry="5" fill={l} /><ellipse cy="-8" rx="5" ry="2.4" fill="#182230" /></g>;
-  if (part === 'shaft') return <g><path d="M-14 -3l20 -10 5 5 -20 11z" fill={c} /><ellipse cx="8" cy="-10" rx="4" ry="5" fill={l} /><path d="M-7 -10l7 -4 5 9 -7 4z" fill={d} /></g>;
-  if (part === 'bracket') return <g><path d="M-13 -2l12 6 14 -7 -12 -6z" fill={l} /><path d="M-13 -2l12 6v5l-12 -6z" fill={c} /><path d="M-1 4l14 -7v5l-14 7z" fill={d} /><path d="M-13 -2v-13l12 -6v13z" fill={c} /><circle cx="-7" cy="-10" r="2.4" fill="#fff" /></g>;
-  if (part === 'flange') return <g><path d="M-14 0v4a14 7 0 0 0 28 0v-4z" fill={d} /><ellipse rx="14" ry="7" fill={c} /><path d="M-7 -10v9a7 3.5 0 0 0 14 0v-9z" fill={c} /><ellipse cy="-10" rx="7" ry="3.5" fill={l} /><ellipse cy="-10" rx="3.5" ry="1.7" fill="#182230" /></g>;
-  if (part === 'plate') return <g><path d="M-15 -3l15 8 15 -8 -15 -8z" fill={l} /><path d="M-15 -3l15 8v5l-15 -8z" fill={c} /><path d="M0 5l15 -8v5l-15 8z" fill={d} />{[[-8, -3], [0, -7], [8, -3], [0, 1]].map(([x, y]) => <ellipse key={x + ',' + y} cx={x} cy={y} rx="2.4" ry="1.4" fill="#182230" />)}</g>;
-  if (part === 'housing') return <g><path d="M-13 -9v11l13 7 13 -7v-11z" fill={c} /><path d="M0 -2v11l13 -7v-11z" fill={d} /><path d="M-13 -9l13 -7 13 7 -13 7z" fill={l} /><ellipse cx="-6.5" cy="0" rx="3.6" ry="5" fill="#182230" /><ellipse cy="-9" rx="5" ry="2.6" fill="#182230" /></g>;
-  if (part === 'gearbox') return <g><path d="M-12 -7v11l12 6 12 -6v-11z" fill={c} /><path d="M0 -1v11l12 -6v-11z" fill={d} /><path d="M-12 -7l12 -6 12 6 -12 6z" fill={l} /><path d="M3 -7l9 -8 4 4 -9 7z" fill="#db2777" /><ellipse cx="5" cy="-5.5" rx="4" ry="2.4" fill="#182230" />{[[-7, -7], [0, -10.5], [0, -3.5]].map(([x, y]) => <circle key={x + ',' + y} cx={x} cy={y} r="1.5" fill="#182230" />)}</g>;
-  if (part === 'custom') return <g><path d="M-13 1l13 7 13 -7v5l-13 7 -13 -7z" fill={d} /><path d="M-13 1l13 -7 13 7 -13 7z" fill={c} /><path d="M-6 -12v10a6 3 0 0 0 12 0v-10z" fill={c} /><ellipse cy="-12" rx="6" ry="3" fill={l} /><ellipse cy="-12" rx="2.8" ry="1.4" fill="#182230" /></g>;
-  return <g><path d="M-9 -7v12l9 5 9 -5v-12z" fill={c} /><path d="M0 -2v12l9 -5v-12z" fill={d} /><path d="M-9 -7l9 -5 9 5 -9 5z" fill={l} /><rect x="-2" y="-17" width="4" height="9" fill="#475569" /><ellipse cy="-17" rx="8" ry="3.4" fill="none" stroke="#dc2626" strokeWidth="2.6" /></g>;
-}
-
 const TREES: [number, number, number][] = [[-1.6, 1, 1], [-2.4, 4.6, 1.15], [-1.5, 8.4, 0.95], [2, -1.6, 1], [6.4, -2, 1.2], [10.4, -1.5, 0.95], [13.6, -2.4, 1.1], [3, 10.2, 1.1], [7.6, 10.4, 0.95], [11.6, 10.2, 1.15], [19.9, 1.5, 1], [20.4, 6.4, 1.1], [-4.8, 7.4, 1], [-3.8, -0.4, 1.1], [19.6, -3.4, 1]];
 
 function Zone({ x, y, w = 2.5 }: { x: number; y: number; w?: number }) { return <Flat x={x} y={y} w={w} d={0.72} fill="#facc15" fillOpacity=".18" stroke="#eab308" strokeWidth="3" />; }
@@ -101,7 +71,7 @@ export default function Campus({ sim, bays, selected, onSelect, quiet, nudge, aw
     else { const id = (IDS as StationId[]).find(i => u.loc === 'at' ? sim.st[i].cur === u.id : sim.st[i].q.includes(u.id)); if (!id) return null; const [x, y] = at(sim, id);
       if (u.loc === 'at') { if (['run', 'setup'].includes(sim.st[id].phase) && id !== 'qc') return null; p = id === 'qc' ? [x + 0.8, y + 0.75, 0.82] : [x + 1.2, y + 1.5, 0.15]; } else { const s = slot(sim.st[id].q.indexOf(u.id)); p = [x + s[0], y + s[1], s[2]]; } }
     const [a, b] = iso(...p);
-    return <g key={u.id} opacity={family.size && !family.has(u.order) ? 0.35 : 1} transform={`translate(${a.toFixed(1)} ${b.toFixed(1)})`}><path d="M-17 4l17 -8 17 8 -17 8z" fill="#b98a56" /><path d="M-17 4l17 8v4l-17 -8zM0 12l17 -8v4l-17 8z" fill="#8c6238" /><g transform="translate(0 -5)"><PartShape part={u.part} /></g>{u.reworked && <path d="M12 -27l9 15h-18z" fill="#b45309" stroke="#fff" strokeWidth="1.5" />}</g>;
+    return <g key={u.id} opacity={family.size && !family.has(u.order) ? 0.35 : 1} transform={`translate(${a.toFixed(1)} ${b.toFixed(1)})`}><Pallet /><g transform="translate(0 -5)"><PartShape part={u.part} /></g>{u.reworked && <path d="M12 -27l9 15h-18z" fill="#b45309" stroke="#fff" strokeWidth="1.5" />}</g>;
   });
   // The shop's flow: one quiet arrow for each hop the contract uses. A hop takes the part's colour while a pallet is on it.
   const hops = new Map<string, { a: string; b: string; live: PartId | null }>();
@@ -116,7 +86,7 @@ export default function Campus({ sim, bays, selected, onSelect, quiet, nudge, aw
   return <div data-map ref={box} className="absolute inset-0 overflow-clip" style={{ background: '#9fcf80' }}>
     <svg width="100%" height="100%" className={quiet ? '' : 'cursor-grab touch-none'} {...(quiet ? {} : moves)} aria-label="Shop floor" role="img">
       <g transform={`translate(${tx} ${ty}) scale(${k})`}>
-        <Defs /><Ground />{TREES.filter((t, i) => (t[1] < 0 || t[0] < 0) && (quiet || i % 3 === 0)).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}
+        <Ground />{TREES.filter((t, i) => (t[1] < 0 || t[0] < 0) && (quiet || i % 3 === 0)).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}
         <Stock x={RAW[0]} y={RAW[1]} />
         <g data-flow opacity={target ? 0.45 : 1} style={{ transition: 'opacity .3s' }}>{flow.map(([key, h]) => <Leg key={key} pts={pathOf(sim, h.a, h.b).map(p => iso(p[0], p[1]))} colour={h.live ? PART_COLOUR[h.live] : '#64748b'} strong={false} scale={wide * (h.live ? 1.7 : 1.35)} />)}</g>
         {routes.flatMap(r => flowsOf(r.part).map(f => ({ ...r, f }))).map((r, n) => { const stops = ['raw', ...r.f.route, 'dock'], o = (n % 3 - 1) * 0.13; return <g key={r.f.key} opacity={r.strong ? 1 : 0.55}>{stops.slice(1).map((b, i) => <Leg key={b} pts={pathOf(sim, stops[i], b).map(p => iso(p[0], p[1] + o))} colour={PART_COLOUR[i >= r.f.route.length - 1 ? r.part : r.f.from]} strong={r.strong} scale={Math.max(1, Math.min(1.7, 0.75 / k))} />)}</g>; })}

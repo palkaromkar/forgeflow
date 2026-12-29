@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFECTS, PARTS, routeOf, POS_TOL, STATIONS, WIN, isAluminium, cycleFor, setupFor, onItsWay, moreFor, roll, type Defect, type Sim, type PartId, type StationId, type Unit } from './engine.ts';
-import { PartIcon, PartShape, PART_COLOUR } from './Campus.tsx';
+import { PartIcon, PartShape, PART_COLOUR } from './Art.tsx';
 import { Drawing, EdgeZoom, Fit, HoleTarget } from './Tolerance.tsx';
 import { beep } from './sound.ts';
 
@@ -67,13 +67,13 @@ function Lathe({ sim, unit, done }: Play) {
     else if (e < -tol) done(base, `■ Undersize. ${size}. Metal can't be added back.`, 'bad');
     else done(base, `▲ Size is right but Ra ${s.ra.toFixed(1)} misses the ${p.ra} µm limit.${m.wear > 60 ? ' The tool is worn.' : cool ? ' It needs a finish cut.' : ' Turn the coolant on.'}`, 'warn');
   };
-  // The bar: rough 0 to 32%, finish 32 to 53%, size 53 to 83%, scrap beyond.
-  const pos = (d: number) => d >= ALLOW ? Math.max(1, 32 - ((d - ALLOW) / 2.3) * 31) : d >= 50 + tol ? 32 + ((ALLOW - d) / (ALLOW - 50 - tol)) * 21 : d >= 50 - tol ? 53 + ((50 + tol - d) / (2 * tol)) * 30 : Math.min(98.5, 83 + ((50 - tol - d) / 0.35) * 16);
+  // The bar: rough 0 to 44%, finish 44 to 68%, size 68 to 76%, scrap beyond. Rough has room to spare, the final size does not.
+  const pos = (d: number) => d >= ALLOW ? Math.max(1, 44 - ((d - ALLOW) / 2.3) * 43) : d >= 50 + tol ? 44 + ((ALLOW - d) / (ALLOW - 50 - tol)) * 24 : d >= 50 - tol ? 68 + ((50 + tol - d) / (2 * tol)) * 8 : Math.min(98.5, 76 + ((50 - tol - d) / 0.35) * 22);
   const step = feed === 'rough' ? 0 : 1, now = cutting && (step ? near : allow);
   const say = s.over ? 'The part is finished.' : now ? (sized || !step ? 'Within limits. Release now.' : 'Reaching the limits. Release now.') : step && near ? 'Almost there. Tap once more.' : 'Hold until the marker reaches green.';
   // Both steps read the same way: hold through amber, release in green.
   const HOLD = ['#fbbf24', 'Hold'], GO = ['#22c55e', 'Within limits'], OFF = ['#e2e8f0', ''], SCRAP = ['#f87171', 'Scrap'];
-  const zones = s.over ? [OFF, OFF, GO, SCRAP] : step ? [OFF, HOLD, GO, SCRAP] : [HOLD, GO, OFF, SCRAP], edge = [0, 32, 53, 83, 100];
+  const zones = s.over ? [OFF, OFF, GO, SCRAP] : step ? [OFF, HOLD, GO, SCRAP] : [HOLD, GO, OFF, SCRAP], edge = [0, 44, 68, 76, 100], mid = step || s.over ? [0, 49, 72, 94] : [22, 56, 0, 94];
   const h = 62 + (s.dia - 50) * 13, y = 88 - h / 2, marks = s.ra > 3.2 ? 0.5 : s.ra > 1.6 ? 0.2 : 0;
   return <>
     <Steps names={['Rough cut', 'Finish cut']} at={s.over ? 2 : step} />
@@ -92,7 +92,7 @@ function Lathe({ sim, unit, done }: Play) {
     <div className="px-4 pt-3 grid grid-cols-3 sm:flex sm:flex-wrap gap-x-3 sm:gap-x-7 gap-y-1"><Read k={`Diameter, 50 ±${tol.toFixed(3)}`} v={`${s.dia.toFixed(3)} mm`} good={s.dia > 50.5 ? null : Math.abs(s.dia - 50) <= tol} /><Read k={`Finish, max ${p.ra}`} v={`Ra ${s.ra.toFixed(1)}`} good={s.ra <= p.ra!} /><Read k="Tool wear, max 60%" v={`${Math.round(m.wear)}%`} good={m.wear > 60 ? false : null} /></div>
     <p className="px-4 pt-2 short:pt-1 text-[16px] short:text-[14px] font-bold" aria-live="polite" style={{ color: now ? '#15803d' : undefined }}>{say}</p>
     <div className="px-4 pt-1.5"><div data-gauge className="relative h-8 short:h-6 rounded-full bg-white border border-line overflow-hidden">{zones.map(([background], i) => <i key={i} className="absolute inset-y-0" style={{ left: `${edge[i]}%`, width: `${edge[i + 1] - edge[i]}%`, background }} />)}<b className="absolute inset-y-0 w-[6px] -ml-[3px] bg-ink" style={{ left: `${pos(s.dia)}%` }} /></div>
-      <div className="relative h-5 text-[13px] font-bold">{zones.map(([, t], i) => t && <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${(edge[i] + edge[i + 1]) / 2}%`, color: t === 'Scrap' ? '#dc2626' : t === 'Hold' ? '#92400e' : '#15803d' }}>{t}</span>)}</div></div>
+      <div className="relative h-5 text-[13px] font-bold">{zones.map(([, t], i) => t && <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${mid[i]}%`, color: t === 'Scrap' ? '#dc2626' : t === 'Hold' ? '#92400e' : '#15803d' }}>{t}</span>)}</div></div>
     <Pair part={unit.part}><EdgeZoom dia={s.dia} tol={tol} /></Pair>
     <Row><button className="btn" aria-pressed={cool} onClick={() => setCool(!cool)}>Coolant {cool ? 'on' : 'off'}</button><button className="btn" onClick={() => { m.wear = 0; beep('ok'); }}>Dress tool</button><HoldButton bind={hold.bind} colour={now ? '#15803d' : '#b45309'}>{now ? 'Release now' : step ? (near && !s.over ? 'Tap to finish' : 'Hold for finish cut') : 'Hold for rough cut'}</HoldButton></Row>
   </>;

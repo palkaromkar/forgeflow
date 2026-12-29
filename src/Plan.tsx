@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { CONTRACTS, DAYS, PARTS, STATIONS, WEEK, dayLoad, dayOf, forecast, suggestPlan, type Plan, type Rule, type Sim, type StationId, type Tools } from './engine.ts';
-import { PartIcon } from './Campus.tsx';
+import { PartIcon } from './Art.tsx';
 
 const BOOK = CONTRACTS[WEEK].book!, H = 'text-[19px] font-extrabold';
 /** Every firm order on Monday, and nothing flexible: where a new plan starts. */

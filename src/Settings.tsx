@@ -1,7 +1,8 @@
 import type { Save } from './save.ts';
 import { useEffect, useRef, useState } from 'react';
-import { FIELDS, IDS, PARTS, RULES, STATIONS, isChanged, PRESETS, type Config, type PartId, type Rule } from './engine.ts';
-import { PartIcon } from './Campus.tsx';
+import { CONTRACT_ORDER, FIELDS, IDS, PARTS, RULES, STATIONS, isChanged, PRESETS, type Config, type PartId, type Rule } from './engine.ts';
+import { PartIcon } from './Art.tsx';
+import { isOpen, totalStars } from './unlock.ts';
 
 export const RULE: Record<Rule, [string, string]> = {
   fifo: ['First in, first out', 'Parts run in the order they arrive. Simple, but blind to due dates and changeovers.'],
@@ -35,8 +36,8 @@ const GROUPS: [string, string, string[]][] = [
 ];
 const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
 
-export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, onWeek, onClose }: { play: Pick<Save, 'hand' | 'T' | 'clock' | 'tips' | 'starts' | 'gate'>; onPlay: (p: Partial<Save>) => void; cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onWeek: () => void; onClose: () => void }) {
-  const top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); }, []);
+export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, onWeek, onClose }: { play: Pick<Save, 'hand' | 'T' | 'clock' | 'tips' | 'starts' | 'gate' | 'best' | 'bestEasy' | 'opened'>; onPlay: (p: Partial<Save>) => void; cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onWeek: () => void; onClose: () => void }) {
+  const [wipe, setWipe] = useState(false), top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); }, []);
   const set = (id: string, v: number | null) => { const n = { ...cfg }; if (v === null) delete n[id]; else n[id] = v; onChange(n); };
   const num = (id: string) => <Num key={id} id={id} cfg={cfg} set={set} />, H = 'text-[19px] font-extrabold', th = 'text-[13px] font-bold text-mute text-right leading-tight', any = Object.keys(cfg).length > 0 || rule !== 'fifo';
   const parts = (Object.keys(PARTS) as PartId[]).filter(p => p !== 'custom');
@@ -49,7 +50,9 @@ export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, on
       <section><h2 className={H}>Starting orders</h2><p className="text-[14px] text-mute mb-2">Choosing when to start keeps the floor clear, but it is one more thing to watch. Rush orders always ask you.</p><div className="seg">{([['auto', 'By themselves'], ['me', 'I start them']] as const).map(([k, n]) => <button key={k} aria-pressed={play.starts === k} onClick={() => onPlay({ starts: k })}>{n}</button>)}</div></section>
       <section><h2 className={H}>Queue rule</h2><p className="text-[14px] text-mute mb-2">What each bay works on next. You can change it for a single bay during the shift.</p><RulePicker value={rule} onPick={onRule} /></section>
       <section><h2 className={H}>Weekly plan</h2><p className="text-[14px] text-mute mb-2">An extra challenge. Choose the day each order starts, then run five days. It has no Easy level.</p><button className="btn" onClick={onWeek}>Plan a week</button></section>
-      <section><h2 className={H}>Contracts</h2><p className="text-[14px] text-mute mb-2">Open them one by one as you earn stars, or have them all from the start.</p><div className="seg">{([['stars', 'Open with stars'], ['all', 'All open']] as const).map(([k, n]) => <button key={k} aria-pressed={play.gate === k} onClick={() => onPlay({ gate: k })}>{n}</button>)}</div></section>
+      <section><h2 className={H}>Contracts</h2><p className="text-[14px] text-mute mb-2">Open them one by one as you earn stars, or have them all from the start.</p><div className="seg">{([['stars', 'Open with stars'], ['all', 'All open']] as const).map(([k, n]) => <button key={k} aria-pressed={play.gate === k} onClick={() => onPlay({ gate: k })}>{n}</button>)}</div>
+        <p className="text-[14px] mt-3">You have <b className="num">{totalStars(play)}</b> stars and <b className="num">{CONTRACT_ORDER.filter(i => isOpen(play, i)).length}</b> of {CONTRACT_ORDER.length} contracts open.</p>
+        {wipe ? <div className="mt-2 rounded-xl border-2 border-line p-3"><p className="text-[15px] font-semibold">This clears your stars, best results and any shift in progress. Settings stay.</p><div className="flex gap-2 mt-2"><button className="btn flex-1" onClick={() => setWipe(false)}>Keep them</button><button className="btn flex-1 !text-bad" onClick={() => { onPlay({ best: {}, bestEasy: {}, opened: [], news: [], gate: 'stars', sim: null, rounds: [], contract: CONTRACT_ORDER[0] }); setWipe(false); }}>Clear</button></div></div> : <button className="btn mt-2" onClick={() => setWipe(true)}>Start progress over</button>}</section>
       <section><h2 className={H}>Tutorial</h2><p className="text-[14px] text-mute mb-2">Short popups that explain the shift and each bay once.</p><button className="btn" disabled={!play.tips.length} onClick={() => onPlay({ tips: [] })}>{play.tips.length ? 'Show it again' : 'On for the next shift'}</button></section>
     </div>
     <details className="mt-7 border-t border-line pt-4"><summary className="btn inline-flex cursor-pointer">Shop numbers, advanced</summary>

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { PARTS, POS_TOL, type Measure, type PartId } from './engine.ts';
-import { PART_COLOUR } from './Campus.tsx';
+import { PART_COLOUR } from './Art.tsx';
 
 const INK = '#182230', MUTE = '#4a5a70', OK = '#15803d', BAD = '#dc2626';
 const T = ({ x, y, children, size = 14, fill = INK, a = 'middle', bold = true }: { x: number; y: number; children: ReactNode; size?: number; fill?: string; a?: 'start' | 'middle' | 'end'; bold?: boolean }) => <text x={x} y={y} fontSize={size} fill={fill} textAnchor={a} fontWeight={bold ? 700 : 500}>{children}</text>;
