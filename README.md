@@ -42,6 +42,9 @@ QC is automatic: it inspects every part and sorts it to the truck, rework or scr
 ## Difficulty
 Easy is the default: under a third of the defects and at most two random ones per shift, no breakdowns, half-length changeovers, 50% more time and a third of the late penalty (`EASY` in the engine). Its goal is 95% of a good shift with lean tools in, so harder contracts usually need a tool or two for the third star. The two starters are winnable in round 1. An easier shop earns more, so an Easy goal can be above the Normal one. Normal keeps the full rates, so round 1 can lose money until lean tools go in. Stars are kept apart. Every new shift gets new luck; rounds and restarts repeat it so results compare.
 
+## Rush orders and skipping
+A rush order joins the shipped total only when the player accepts it, so the total never drops. "Skip ahead" runs the shop at 20× on the floor until a part reaches the player's bay or something needs an answer.
+
 ## Weekly plan
 Opened from Settings. It has no Easy level. The player gives each order a start day, locks the plan and runs five one-minute days. Planned orders release themselves. A rush order and a lathe breakdown are never in the forecast. `suggestPlan`, `dayLoad` and `forecast` in the engine do the maths.
 

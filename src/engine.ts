@@ -202,7 +202,11 @@ export const capOf = (s: Sim, id: StationId) => s.cap * (id === 'asm' ? 2 : 1);
 const canEnter = (s: Sim, id: StationId, n = 1, part?: PartId) => !s.tools.kanban || (id === 'asm' ? s.units.filter(u => u.part === part && u.to === 'asm' && (u.loc === 'move' || u.loc === 'queue')).length : load(s, id)) + n <= s.cap;
 /** Parts that travel together. One-piece flow sends each part on as soon as it is done. */
 export const lotSize = (s: Sim) => (s.tools.flow ? 1 : s.tools.kanban ? Math.min(TIMES.pallet, s.cap) : TIMES.pallet);
-export const demand = (s: Sim) => s.orders.reduce((n, o) => n + (o.parent ? 0 : o.qty), 0);
+/** A rush order counts only once the player accepts it, so the total never drops. */
+export const counts = (o: Order) => !o.rush || o.rel !== null;
+export const demand = (s: Sim) => s.orders.reduce((n, o) => n + (o.parent || !counts(o) ? 0 : o.qty), 0);
+/** True if accepted orders still have work for this bay, now or later in the shift. */
+export const moreFor = (s: Sim, id: StationId) => s.orders.some(o => counts(o) && o.toRelease > 0 && routeOf({ part: o.part, kit: !!o.parent }).includes(id)) || s.units.some(u => u.to !== 'dock' && routeOf(u).indexOf(id) >= u.step);
 export const takt = (s: Sim) => s.T / demand(s);
 export const cycleOf = (s: Sim, id: StationId, u: Unit) => cycleFor(id, s.st[id].mode, u.part) + (id === 'lathe' && u.flash ? 4 : 0);
 /** Changeovers grow with the part being set up: 0.5 of the usual time for a bushing, 2.25 for a complex part. */
@@ -489,7 +493,7 @@ export function report(s: Sim): Report {
   const ledger: [string, number][] = [['Gross revenue', m.revenue], ['Late penalty', -m.penalty], ['Raw material', -m.material], ['Machine time', -m.machine], ['Rework', -m.rework], ['WIP holding', -holding], ['Coolant and gas', -m.fluid]];
   const bays = CONTRACTS[s.contract].bays;
   const stations = bays.map(id => {
-    const x = s.st[id], busy = x.va + x.rework, n = s.orders.reduce((k, o) => k + (!(id === 'asm' && o.parent) && routeOf({ part: o.part, kit: !!o.parent }).includes(id) ? o.qty : 0), 0);
+    const x = s.st[id], busy = x.va + x.rework, n = s.orders.reduce((k, o) => k + (counts(o) && !(id === 'asm' && o.parent) && routeOf({ part: o.part, kit: !!o.parent }).includes(id) ? o.qty : 0), 0);
     const fpy = x.entered ? 1 - x.bad / x.entered : 1;
     // Shops plan OEE around the time a machine has work. Time with nothing to do is loading, not OEE.
     const planned = Math.max(0.1, t - x.starved), avail = Math.min(1, busy / planned), perf = busy ? Math.min(1, x.ideal / busy) : 0;
@@ -500,7 +504,7 @@ export function report(s: Sim): Report {
   // The bay that needed the most time per ordered part, which is the bar the debrief draws longest.
   const bottleneck = stations.reduce((a, b) => (b.per > a.per ? b : a)).id;
   const rty = stations.reduce((p, x) => p * x.fpy, 1);
-  const judged = s.orders.filter(o => !o.parent).reduce((n, o) => n + (s.over || o.due < s.t ? o.qty : o.good), 0);
+  const judged = s.orders.filter(o => !o.parent && counts(o)).reduce((n, o) => n + (s.over || o.due < s.t ? o.qty : o.good), 0);
   const onTime = judged ? (m.shipped - m.late) / judged : 0;
   const profit = ledger.reduce((n, [, v]) => n + v, 0);
   // Rank the tools by how much each one's loss actually cost in this shift.

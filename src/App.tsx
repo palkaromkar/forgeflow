@@ -5,7 +5,7 @@ import { platform } from './platform.ts';
 import { KEY, restore, type Next, type Round, type Save } from './save.ts';
 import { MeasureChart } from './Tolerance.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFECTS, CONTRACTS, CONTRACT_ORDER, CUSTOM, CUSTOM_BAYS, DAY, DAYS, WEEK, goalOf, addBay, flowsOf, setCustom, type Custom, IDS, NO_TOOLS, doNext, rankTools, unitOf, PARTS, STATIONS, createSim, cycleOf, cycleFor, demand, dress, load, onItsWay, routeOf, price, release, decline, LEDGER, report, startRun, step, takt, type Mode, type PartId, type Defect, type Report, type Sim, type StationId, type ToolId, type Tools, TIMES, compareRules, configure, isChanged, queueOf, ruleOf, type Rule } from './engine.ts';
+import { moreFor, DEFECTS, CONTRACTS, CONTRACT_ORDER, CUSTOM, CUSTOM_BAYS, DAY, DAYS, WEEK, goalOf, addBay, flowsOf, setCustom, type Custom, IDS, NO_TOOLS, doNext, rankTools, unitOf, PARTS, STATIONS, createSim, cycleOf, cycleFor, demand, dress, load, onItsWay, routeOf, price, release, decline, LEDGER, report, startRun, step, takt, type Mode, type PartId, type Defect, type Report, type Sim, type StationId, type ToolId, type Tools, TIMES, compareRules, configure, isChanged, queueOf, ruleOf, type Rule } from './engine.ts';
 import Settings, { RULE, RulePicker } from './Settings.tsx';
 import Campus, { PartIcon } from './Campus.tsx';
 import Vsm from './Vsm.tsx';
@@ -31,13 +31,26 @@ const GAIN: Record<ToolId, string> = { flow: 'Move parts one at a time', kanban:
 const STARTER: ToolId[] = ['flow', 'smed', 'poka', 'jidoka', 'kanban', 'tpm', 'cell', 'heijunka'];
 const PICKS = [0, 2, 4];
 
+/** A skip in progress: the bay it runs to, and what was already waiting for the player when it began. */
+interface Skip { to: StationId | null; known: string[] }
+const SKIP = 20;
+/** The lathe needs a new tool, and still has parts to cut. */
+const isWorn = (sim: Sim) => { const m = sim.st.lathe; return CONTRACTS[sim.contract].bays.includes('lathe') && m.wear > 60 && !m.wantDress && m.phase !== 'dress' && moreFor(sim, 'lathe'); };
+/** Everything that is waiting for the player right now. Anything new ends a skip. */
+const needs = (sim: Sim, starts: Save['starts']) => [
+  ...sim.orders.filter(o => !o.parent && o.arr <= sim.t && o.rel === null && (o.rush || starts === 'me')).map(o => `order-${o.id}`),
+  ...(isWorn(sim) ? ['tool'] : []),
+  ...CONTRACTS[sim.contract].bays.filter(b => sim.st[b].mode === 'hands' && sim.st[b].phase === 'ready' && sim.st[b].downLeft <= 0)];
+const atBay = (sim: Sim, id: StationId) => ['setup', 'ready'].includes(sim.st[id].phase) && sim.st[id].downLeft <= 0;
+const isDone = (sim: Sim) => !sim.orders.some(o => !o.parent && (o.arr > sim.t || o.good < o.qty));
+
 export default function App({ saved }: { saved: string | null }) {
   const g = useRef<Save>(null!); if (!g.current) { g.current = restore(saved); setMuted(g.current.muted); }
   const s = g.current, [, draw] = useState(0), paint = () => draw(n => n + 1);
-  const [paused, setPaused] = useState(!!s.sim && s.screen === 'play'), [bench, setBench] = useState<StationId | null>(null), [sel, setSel] = useState<StationId | null>(null), [drawer, setDrawer] = useState(false), [speed, setSpeed] = useState(1), [ff, setFf] = useState(false), [focus, setFocus] = useState<number | null>(null);
+  const [paused, setPaused] = useState(!!s.sim && s.screen === 'play'), [bench, setBench] = useState<StationId | null>(null), [sel, setSel] = useState<StationId | null>(null), [drawer, setDrawer] = useState(false), [speed, setSpeed] = useState(1), [ff, setFf] = useState(false), [skip, setSkip] = useState<Skip | null>(null), [focus, setFocus] = useState<number | null>(null);
   const tour = s.screen === 'play' && s.sim && !paused ? tourFor(s.sim, bench, s.tips, s.starts) : null;
   const demo = useRef<Sim>(null!); if (!demo.current) { demo.current = createSim({ contract: 7, T: 360, seed: 11 }); for (let i = 0; i < 450; i++) tickDemo(demo.current); }
-  const seen = useRef(s.sim?.seq ?? 0), ctl = useRef({ paused, bench, speed, ff, tour: false }); ctl.current = { paused, bench, speed, ff, tour: !!tour };
+  const seen = useRef(s.sim?.seq ?? 0), ctl = useRef({ paused, bench, speed, ff, skip, tour: false }); ctl.current = { paused, bench, speed, ff, skip, tour: !!tour };
   const save = () => platform.save(KEY, JSON.stringify(g.current)); freeze(paused || !!tour);
   const learned = (key: string) => set({ tips: [...s.tips, key] });
   const set = (p: Partial<Save>) => { Object.assign(g.current, p); save(); paint(); };
@@ -59,8 +72,12 @@ export default function App({ saved }: { saved: string | null }) {
       else if (G.screen === 'plan') { /* nothing runs while planning */ }
       else if (G.screen === 'play' && G.sim && !G.sim.over && !c.paused && !c.tour) {
         if (c.ff && c.bench) { const st = G.sim.st[c.bench]; if (st.phase === 'ready' && st.downLeft <= 0 || !onItsWay(G.sim, c.bench)) { ctl.current.ff = false; setFf(false); } }
-        acc += dt * (c.bench && c.ff ? (G.sim.st[c.bench].phase === 'setup' ? 2.6 : 6) : c.bench ? (G.clock === 'pause' ? 0 : G.clock === 'half' ? 0.5 : 1) : c.speed);
-        while (acc >= 0.05) { if (G.starts === 'auto') for (const o of G.sim.orders) if (!o.rush && o.rel === null && o.arr <= G.sim.t) release(G.sim, o.id); step(G.sim, 0.05); acc -= 0.05; }
+        acc += dt * (c.bench && c.ff ? (G.sim.st[c.bench].phase === 'setup' ? 2.6 : 6) : c.bench ? (G.clock === 'pause' ? 0 : G.clock === 'half' ? 0.5 : 1) : c.skip ? SKIP : c.speed);
+        while (acc >= 0.05) { if (G.starts === 'auto') for (const o of G.sim.orders) if (!o.rush && o.rel === null && o.arr <= G.sim.t) release(G.sim, o.id); step(G.sim, 0.05); acc -= 0.05;
+          const k = ctl.current.skip; if (!k || c.bench) continue;
+          const fresh = needs(G.sim, G.starts).filter(x => !k.known.includes(x)), here = !!k.to && atBay(G.sim, k.to);
+          if (here || fresh.length || G.sim.over || isDone(G.sim) || (!k.to && G.sim.units.length > 0)) { acc = 0; ctl.current.skip = null; setSkip(null); if (here && !fresh.some(x => x.startsWith('order-'))) open(k.to!); }
+        }
         if (now - saved > 2000) { saved = now; save(); }
       }
       if (G.screen === 'play' && G.sim) {
@@ -81,7 +98,7 @@ export default function App({ saved }: { saved: string | null }) {
     const shop = hands !== undefined ? s.rule : rule; if (shop) s.rules = Object.fromEntries(IDS.map(i => [i, shop]));
     // Rounds and restarts keep the same luck, so results compare. A new shift gets new luck.
     const same = s.sim?.contract === contract ? s.sim : null;
-    setFocus(null); setFf(false);
+    setFocus(null); setFf(false); setSkip(null);
     seen.current = 0; setPaused(false); setBench(null); setSel(null); setDrawer(false);
     set({ contract, rounds, screen: 'play', next: null, sim: createSim({ contract, T: s.T, seed: same?.seed ?? (contract === WEEK ? 7 + contract : 1 + Math.floor(Math.random() * 9999)), easy: same ? same.easy : s.level === 'easy', tools, cap, round, modes: s.modes, rules: s.rules, plan: s.plan ?? undefined }) });
   }
@@ -91,7 +108,10 @@ export default function App({ saved }: { saved: string | null }) {
     set({ screen: 'debrief', modes: Object.fromEntries(IDS.map(i => [i, sim.st[i].mode])), rules: Object.fromEntries(IDS.map(i => [i, sim.st[i].rule ?? 'fifo'])), [key]: isChanged() ? G[key] : { ...G[key], [sim.contract]: { profit: Math.max(old.profit, Math.round(r.profit)), stars: Math.max(old.stars, stars) } },
       rounds: [...G.rounds.filter(x => x.round !== sim.round), { round: sim.round, rule: ruleOf(sim), tools: sim.tools, cap: sim.cap, profit: r.profit, lead: r.lead, wip: r.avgWip, onTime: r.onTime, rty: r.rty, stars: r.stars }].sort((a, b) => a.round - b.round) });
   }
-  const open = (id: StationId) => { if (id === 'qc') { setSel(id); return; } setFf(false); const sim = s.sim!; if (sim.over || !CONTRACTS[sim.contract].bays.includes(id)) return; sim.st[id].mode = 'hands'; setSel(null); setBench(id); };
+  const open = (id: StationId) => { if (id === 'qc') { setSel(id); return; } setFf(false); const sim = s.sim!; if (sim.over || !CONTRACTS[sim.contract].bays.includes(id)) return; sim.st[id].mode = 'hands'; setSel(null);
+    // With the clock paused at the bench, wait for the part on the floor, where it can be seen coming.
+    if (s.clock === 'pause' && sim.st[id].phase === 'idle' && onItsWay(sim, id)) { setBench(null); setSkip({ to: id, known: needs(sim, s.starts) }); return; }
+    setSkip(null); setBench(id); };
 
   if (s.screen === 'debrief' && s.sim) return <Debrief save={s} onRound={(tools, cap, round, rule) => start(s.contract, tools, cap, round, s.rounds, undefined, rule)} onDone={next => set({ screen: 'setup', sim: null, rounds: [], ...(next !== undefined && { contract: next }) })} />;
   const lock = (n: Next) => start(WEEK, n.tools, n.cap, n.round, n.rounds, n.hands, n.rule, true);
@@ -110,22 +130,24 @@ export default function App({ saved }: { saved: string | null }) {
   const routes = shown ? [{ part: shown.part, strong: true }] : [];
   // The single most useful thing to do right now.
   const yours = c.bays.filter(b => sim.st[b].mode === 'hands' && sim.st[b].phase === 'ready' && sim.st[b].downLeft <= 0).sort((a, b) => load(sim, b) - load(sim, a))[0], toSend = tickets.find(o => o.rel === null && (o.rush || s.starts === 'me'));
-  const worn = c.bays.includes('lathe') && sim.st.lathe.wear > 60 && !sim.st.lathe.wantDress && sim.st.lathe.phase !== 'dress';
+  const worn = isWorn(sim);
   const send = (id: number) => { release(sim, id); beep('hit'); paint(); };
   const refuse = (id: number) => { decline(sim, id); if (focus === id) setFocus(null); beep('hit'); save(); paint(); };
-  const move: { text: string; label: string; go: () => void; ticket: boolean; no?: () => void } | null = toSend && !yours ? toSend.rush ? { text: `Rush order: ${toSend.qty} × ${PARTS[toSend.part].name}, due in ${mmss(toSend.due - sim.t)}.`, label: 'Accept', go: () => send(toSend.id), no: () => refuse(toSend.id), ticket: true } : { text: `${toSend.qty} × ${PARTS[toSend.part].name} ordered. First stop${PARTS[toSend.part].kit ? 's' : ''}: ${first(toSend.part)}.`, label: `Start ${toSend.qty}`, go: () => send(toSend.id), ticket: true }
+  const move: { text: string; label: string; go: () => void; ticket: boolean; no?: () => void } | null = toSend && (toSend.rush || !yours) ? toSend.rush ? { text: `Rush order: ${toSend.qty} × ${PARTS[toSend.part].name}, due in ${mmss(toSend.due - sim.t)}.`, label: 'Accept', go: () => send(toSend.id), no: () => refuse(toSend.id), ticket: true } : { text: `${toSend.qty} × ${PARTS[toSend.part].name} ordered. First stop${PARTS[toSend.part].kit ? 's' : ''}: ${first(toSend.part)}.`, label: `Start ${toSend.qty}`, go: () => send(toSend.id), ticket: true }
     : worn ? { text: 'The lathe tool is worn, so parts will fail.', label: 'Fit a new tool', go: () => { dress(sim); paint(); }, ticket: false }
     : yours ? { text: yours === 'asm' ? 'Gearbox parts are ready.' : `${PARTS[unitOf(sim, sim.st[yours].cur)!.part].name} is ready.`, label: `Start ${STATIONS[yours].name}`, go: () => open(yours), ticket: false } : null;
   // Everything is shipped: the rest of the shift has nothing in it, so run the clock out at once.
   const allDone = !tickets.length && !upcoming && !sim.over, results = () => { while (!sim.over) step(sim, 0.05); finish(); };
   // With nothing to do, say so, and offer to skip the wait at the player's own station.
-  const station = c.bays.find(b => sim.st[b].mode === 'hands'), coming = !!station && onItsWay(sim, station), hint = move || sim.over || allDone ? null : station ? (coming ? `Parts are on their way to ${STATIONS[station].name}.` : tickets.length ? 'Nothing for you right now.' : 'Waiting for the next order.') : 'The bays are working. Nothing for you right now.';
+  const station = c.bays.find(b => sim.st[b].mode === 'hands'), coming = !!station && onItsWay(sim, station), left = demand(sim) - sim.m.shipped;
+  const hint = skip ? 'Skipping ahead…' : move || sim.over || allDone ? null : coming ? `Parts are on their way to ${STATIONS[station!].name}.` : !left ? `All ${demand(sim)} shipped. A rush order may still come.` : station && !moreFor(sim, station) ? `${STATIONS[station].name} is done. ${left} still to ship.` : !tickets.length ? 'Waiting for the next order.' : 'The bays are working. Nothing for you right now.';
+  const canSkip = !skip && (!!station || !tickets.length), ahead = () => (coming ? open(station!) : setSkip({ to: station ?? null, known: needs(sim, s.starts) }));
   // Your own station opens with one tap when a part is there or on its way. Other bays show what they are doing.
-  const touch = (id: StationId) => { setDrawer(false); const st = sim.st[id]; if (st.mode === 'hands' && st.downLeft <= 0 && (st.phase === 'ready' || onItsWay(sim, id))) { open(id); return; } setSel(sel === id ? null : id); };
+  const touch = (id: StationId) => { setDrawer(false); setSkip(null); const st = sim.st[id]; if (st.mode === 'hands' && st.downLeft <= 0 && (st.phase === 'ready' || onItsWay(sim, id))) { open(id); return; } setSel(sel === id ? null : id); };
   return <div className="relative h-full overflow-clip">
     <Campus sim={sim} bays={c.bays} selected={sel} routes={routes} follow={yours ? null : shown?.id ?? null} onSelect={touch} nudge={!sel && !bench && !paused ? yours : null} />
     {allDone && !bench && !paused && !sel && !drawer && <div className="absolute left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 top-[68px] sm:top-[70px] z-10 rounded-2xl bg-cobalt text-white pl-4 pr-1.5 py-1.5 min-h-[56px] flex items-center gap-3 shadow-lg sm:w-max"><span className="font-bold flex-1">All orders shipped.</span><button className="btn shrink-0" onClick={results}>See results</button></div>}
-    {hint && !bench && !paused && !sel && !drawer && <div className={`${coming && s.clock === 'pause' ? 'short:!p-0 short:!top-3 short:!bg-transparent short:!shadow-none' : 'short:!hidden'} absolute left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 top-[68px] sm:top-[70px] z-10 rounded-2xl bg-white/95 shadow-md pl-4 pr-1.5 py-1.5 min-h-[48px] flex items-center gap-3 sm:w-max sm:max-w-[600px]`}><span className="font-semibold flex-1 text-mute short:hidden">{hint}</span>{coming && s.clock === 'pause' && <button className="btn go shrink-0" onClick={() => open(station!)}>Skip ahead</button>}</div>}
+    {hint && !bench && !paused && !sel && !drawer && <div className={`${skip || canSkip ? 'short:!p-0 short:!top-3 short:!bg-transparent short:!shadow-none' : 'short:!hidden'} absolute left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 top-[68px] sm:top-[70px] z-10 rounded-2xl bg-white/95 shadow-md pl-4 pr-1.5 py-1.5 min-h-[48px] flex items-center gap-3 sm:w-max sm:max-w-[600px]`}><span className="font-semibold flex-1 text-mute short:hidden">{hint}</span>{skip ? <button className="btn shrink-0" onClick={() => setSkip(null)}>Stop</button> : canSkip && <button className="btn go shrink-0" onClick={ahead}>Skip ahead</button>}</div>}
     <div className="absolute top-3 inset-x-3 flex items-start gap-2 z-[11] pointer-events-none [&>*]:pointer-events-auto">
       <div data-tour="status" className="pill flex items-center gap-x-3 sm:gap-x-4 px-3 sm:px-4 min-h-[48px] text-[15px] font-bold whitespace-nowrap min-w-0"><span className="hidden md:inline short:!hidden">{c.name}, {sim.easy ? 'Easy, ' : ''}round {sim.round}</span>{sim.plan && <span aria-label="Day">{DAYS[Math.min(4, Math.floor(sim.t / DAY))]}</span>}<span className="leading-none sm:leading-normal"><span className="num sm:text-lg" aria-label="Time left">{mmss(sim.T - sim.t)}</span><Cap>left</Cap></span><span className="leading-none sm:leading-normal"><span className="num">{sim.m.shipped}/{demand(sim)}</span><span className="hidden sm:inline"> shipped</span><Cap>shipped</Cap></span><span className="leading-none sm:leading-normal"><span className="num" style={{ color: r.profit >= goalOf(sim.contract, sim.T, sim.easy) ? '#15803d' : undefined }}>{usd(r.profit)}</span><Cap>{`of ${usd(goalOf(sim.contract, sim.T, sim.easy))} goal`}</Cap></span></div>
       <div className="ml-auto flex gap-1.5 sm:gap-2 shrink-0"><button className="pill h-12 min-w-[46px] px-2 sm:px-3.5 font-bold num cursor-pointer" aria-label={`Speed ${speed} times`} onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)}>{speed}×</button><button className="pill h-12 min-w-[46px] px-3 sm:px-4 font-bold cursor-pointer" aria-label={paused ? 'Resume' : 'Pause'} onClick={() => setPaused(!paused)}><span className="hidden sm:inline">{paused ? 'Resume' : 'Pause'}</span><svg className="sm:hidden mx-auto" width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path d="M2 1h4v16H2zM10 1h4v16h-4z" fill="#182230" /></svg></button><button className="pill h-12 px-4 font-bold cursor-pointer hidden md:block" aria-pressed={s.muted} onClick={() => { setMuted(!s.muted); set({ muted: !s.muted }); }}>{s.muted ? 'Sound off' : 'Sound on'}</button></div>
@@ -139,7 +161,7 @@ export default function App({ saved }: { saved: string | null }) {
           {!on && o.rel !== null && <p className="mt-1 text-[14px] font-semibold text-mute truncate short:hidden">{whereabouts(sim, o.id)}</p>}
           {on && sim.orders.filter(k => k.parent === o.id).map(k => <Stops key={k.id} name={PARTS[k.part].name.split(' ').pop()!} stops={[...PARTS[k.part].route.filter(b => b !== 'qc').map(b => STATIONS[b].name), 'Ready']} count={i => sim.units.filter(u => u.order === k.id && u.step === i).length} />)}
           {on && <Stops name={PARTS[o.part].kit ? 'Joined' : undefined} stops={PARTS[o.part].route.map(b => STATIONS[b].name)} count={i => mine.filter(u => u.step === i).length} />}
-          {o.rel === null && o.rush ? <><p className="mt-1.5 text-[14px] font-semibold short:hidden" style={{ color: '#6d28d9' }}>Pays {Math.round(LEDGER.premium * 100)}% more. Declining is free.</p><div className="flex gap-2 mt-1.5"><button className="btn flex-1 !px-2" onClick={e => { e.stopPropagation(); refuse(o.id); }}>Decline</button><button className="btn go flex-1 !px-2 !bg-arc !border-arc" onClick={e => { e.stopPropagation(); send(o.id); }}>Accept</button></div></> : o.rel === null ? s.starts === 'me' && <button className="btn go w-full mt-2" onClick={e => { e.stopPropagation(); send(o.id); }}>Start {o.qty} at {first(o.part)}</button> : o.toRelease > 0 && !PARTS[o.part].kit && <p className="mt-1.5 text-[14px] font-semibold text-mute">{o.toRelease} more to start{sim.tools.kanban ? ', waiting for a Kanban slot' : ''}</p>}</article>; })}
+          {o.rel === null && o.rush ? <><p className="mt-1.5 text-[14px] font-semibold short:hidden" style={{ color: '#6d28d9' }}>Pays {Math.round(LEDGER.premium * 100)}% more and helps your goal. No penalty if you decline.</p><div className="flex gap-2 mt-1.5"><button className="btn flex-1 !px-2" onClick={e => { e.stopPropagation(); refuse(o.id); }}>Decline</button><button className="btn go flex-1 !px-2 !bg-arc !border-arc" onClick={e => { e.stopPropagation(); send(o.id); }}>Accept</button></div></> : o.rel === null ? s.starts === 'me' && <button className="btn go w-full mt-2" onClick={e => { e.stopPropagation(); send(o.id); }}>Start {o.qty} at {first(o.part)}</button> : o.toRelease > 0 && !PARTS[o.part].kit && <p className="mt-1.5 text-[14px] font-semibold text-mute">{o.toRelease} more to start{sim.tools.kanban ? ', waiting for a Kanban slot' : ''}</p>}</article>; })}
         {firm.map(o => <div key={o.id} className="short:hidden shrink-0 w-[190px] self-end rounded-[14px] border-2 border-dashed border-[#5b7a49] bg-white/75 p-2.5 flex items-center gap-2"><PartIcon part={o.part} size={28} /><span className="min-w-0"><b className="block text-[14px] leading-tight">{o.qty} × {PARTS[o.part].name}</b><span className="block text-[13px]">{sim.plan ? 'Starts in' : 'Firm, in'} <span className="num">{Math.ceil(o.arr - sim.t)}</span> s</span></span></div>)}
         {!tickets.length && !firm.length && upcoming && <div className="pill p-3 font-bold">Next order in {Math.ceil(upcoming.arr - sim.t)} s</div>}</div>
       <button className="pill h-12 px-4 font-bold shrink-0 cursor-pointer hidden sm:block" aria-expanded={drawer} onClick={() => { setDrawer(!drawer); setSel(null); }}>Report</button></div></div>
@@ -163,7 +185,7 @@ export default function App({ saved }: { saved: string | null }) {
 
     {bench && <Bench key={bench} ff={ff} sim={sim} id={bench} clock={s.clock} onClose={() => { setBench(null); save(); }} onAuto={() => { sim.st[bench].mode = 'auto'; setBench(null); }}
       onSubmit={(res: Result) => { const st = sim.st[bench], from = sim.t; startRun(sim, bench, res); if (s.clock !== 'pause') { st.rem = Math.max(0.5, cycleOf(sim, bench, sim.units.find(u => u.id === st.cur)!) - 6); return 0; } const u = st.cur; let n = 0; while (st.cur === u && st.phase === 'run' && !sim.over && n++ < 900) step(sim, 0.05); return sim.t - from; }}
-      onNext={() => { if (s.clock === 'pause') setFf(true); }} />}
+      rush={!!toSend?.rush} onNext={first => { if (!first && toSend?.rush) { setBench(null); return; } if (s.clock !== 'pause') return; if (sim.st[bench].phase === 'idle' && onItsWay(sim, bench)) open(bench); else setFf(true); }} />}
     {tour && <TourBox key={tour.key} tour={tour} onDone={() => learned(tour.key)} onSkip={() => set({ tips: ['all'] })} />}
     {paused && <div className="absolute inset-0 z-30 grid place-items-center p-4" style={{ background: 'rgba(120,160,95,.35)', backdropFilter: 'blur(5px)' }}><div className="bg-white rounded-2xl shadow-xl p-6 short:p-4 w-full max-w-[340px] short:max-w-[520px] max-h-full overflow-y-auto grid short:grid-cols-2 gap-2"><h2 className="font-extrabold text-2xl mb-1 short:col-span-2">Shift paused</h2><button className="btn go" autoFocus onClick={() => setPaused(false)}>Resume shift</button><button className="btn sm:!hidden" onClick={() => { setPaused(false); setSel(null); setDrawer(true); }}>Shift report</button><button className="btn" onClick={() => start(sim.contract, sim.tools, sim.cap, sim.round, s.rounds, undefined, undefined, true)}>Restart round</button><button className="btn" onClick={() => { set({ tips: [] }); setPaused(false); }}>How to play</button><button className="btn" onClick={() => { setMuted(!s.muted); set({ muted: !s.muted }); }}>{s.muted ? 'Turn sound on' : 'Turn sound off'}</button><button className="btn" onClick={() => { setPaused(false); set({ screen: 'setup', sim: null, rounds: [] }); }}>Leave shift</button></div></div>}
   </div>;

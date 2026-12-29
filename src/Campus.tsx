@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
-import { IDS, STATIONS, at, capOf, flowsOf, routeOf, pathOf, load, type PartId, type Sim, type StationId } from './engine.ts';
+import { moreFor, IDS, STATIONS, at, capOf, flowsOf, routeOf, pathOf, load, type PartId, type Sim, type StationId } from './engine.ts';
 
 const U = 46;
 export const iso = (x: number, y: number, z = 0): [number, number] => [(x - y) * U, (x + y) * U * 0.5 - z * U * 0.9];
@@ -201,7 +201,7 @@ export default function Campus({ sim, bays, selected, onSelect, quiet, nudge, aw
       const [a, b] = front ? iso(x + 1.1, y + 2.75) : iso(x + 1.1, y + 0.4, 2.5), over = n > cap;
       const state = p === 'down' ? ['■', `Jam ${Math.ceil(m.downLeft)}s`, '#dc2626'] : p === 'ready' ? ['▲', 'Your turn', '#1d6fe2'] : p === 'setup' ? ['◆', 'Changeover', '#b45309'] : p === 'dress' ? ['◆', 'New tool', '#b45309'] : p === 'blocked' ? ['▲', 'Blocked', '#b45309'] : p === 'run' ? ['●', 'Working', '#15803d'] : id === 'asm' && m.q.length ? ['▲', shortOf(sim), '#b45309'] : n ? ['◇', 'Parts coming', '#4a5a70'] : ['○', 'Idle', '#4a5a70'];
       // Only what needs attention gets words. Everything else is a name, with a bar while it works.
-      const words = call ? null : ['down', 'blocked'].includes(p) || (p === 'ready' && mine) ? state : over ? ['▲', `${n} waiting`, '#dc2626'] : id === 'asm' && p === 'idle' && m.q.length ? state : mine ? (p === 'idle' ? (id === 'asm' && m.q.length ? state : ['', n ? 'Parts coming' : 'Waiting for parts', '#4a5a70']) : state) : null;
+      const words = call ? null : ['down', 'blocked'].includes(p) || (p === 'ready' && mine) ? state : over ? ['▲', `${n} waiting`, '#dc2626'] : id === 'asm' && p === 'idle' && m.q.length ? state : mine ? (p === 'idle' ? (id === 'asm' && m.q.length ? state : n || moreFor(sim, id) ? ['', n ? 'Parts coming' : 'Waiting for parts', '#4a5a70'] : ['●', 'Done for now', '#15803d']) : state) : null;
       // The lathe stands right beside Assembly, so its label moves over.
       const aside = front && id === 'lathe' && bays.includes('asm') && at(sim, 'asm')[1] > 3.75;
       const left = Math.max(46, Math.min(size.w - 46, tx + a * k));
