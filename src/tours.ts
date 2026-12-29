@@ -5,7 +5,7 @@ export interface Tip { at?: string; title: string; text?: string; steps?: string
 export interface Tour { key: string; tips: Tip[] }
 
 const BENCH: Record<Exclude<StationId, 'qc'>, Tip> = {
-  lathe: { title: 'How the lathe works', steps: ['Hold "Hold to rough cut". The marker moves right as the bar gets thinner.', 'Let go in the blue zone. The button changes to the fine pass.', 'Hold again and let go in the green zone. The part is then finished.'] },
+  lathe: { title: 'How the lathe works', steps: ['Rough cut: hold the button while the marker is in amber. Let go in green.', 'Finish cut: the green zone moves on to the final size. Hold again, slower this time.', 'Let go in green once more and the part is finished.'] },
   forge: { title: 'How forging works', steps: ['The billet heats up by itself. Watch the marker move right.', 'Tap "Press strike" while the marker is in the orange zone.', 'Too early closes the dies badly. Too late ruins the steel.'] },
   cast: { title: 'How casting works', steps: ['Wait until the melt cools into the pour range at the top.', 'Hold and let go of "Hold to tilt" to keep the marker in the orange band.', 'Stay steady until the mould is full.'] },
   mill: { title: 'How the VMC works', steps: ['Tap "Touch off" when the probe lines up with the green edge.', 'Tap "Start cycle".', 'Hold and let go of "Hold to raise feed" to keep the marker in the band.'] },

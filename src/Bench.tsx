@@ -37,13 +37,13 @@ const Read = ({ k, v, good }: { k: string; v: string; good?: boolean | null }) =
 /** Numbered steps, for a job done in stages. */
 const Steps = ({ names, at }: { names: string[]; at: number }) => <ol className="grid short:hidden grid-cols-2 gap-2 px-3 sm:px-4 pb-2 text-[14px] font-bold leading-tight">{names.map((t, i) => <li key={t} aria-current={i === at ? 'step' : undefined} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5" style={{ background: i === at ? '#1d6fe2' : '#eef2f7', color: i === at ? '#fff' : i < at ? '#15803d' : '#4a5a70' }}><span className="num">{i < at ? '●' : i + 1}</span>{t}</li>)}</ol>;
 
-/** Diameter, in mm, from which roughing should stop and the fine pass takes over. */
+/** Diameter, in mm, from which roughing should stop and the finish cut takes over. */
 const ALLOW = 50.8;
 /* ---------- Lathe: rough to the allowance, then fine to size (validation spec, section 2A) ---------- */
 function Lathe({ sim, unit, done }: Play) {
   const p = PARTS[unit.part], tol = p.tol!, redo = unit.reworked && unit.dia > 0;
   const s = useRef({ dia: redo ? unit.dia : 52.1 + roll(unit.id, 5) * 0.4 + (unit.flash ? 1 : 0) + (unit.stockBad ? 0.6 : 0), ra: redo ? unit.ra : 12.5, fine: redo ? 1 : 0, over: false }).current;
-  // Rough down to the allowance, let go, and the same button becomes the fine pass. Letting go at size finishes the part.
+  // Rough down to the allowance, let go, and the same button becomes the finish cut. Letting go at size finishes the part.
   const [feed, setFeed] = useState<'rough' | 'fine'>(redo ? 'fine' : 'rough'), [cool, setCool] = useState(true), hold = useHold(), m = sim.st.lathe, was = useRef(false);
   const cutting = hold.on.current && !s.over, allow = s.dia <= ALLOW, near = s.dia <= 50 + tol + 0.045;
   useLoop(dt => {
@@ -65,15 +65,18 @@ function Lathe({ sim, unit, done }: Play) {
     if (!defect) done(base, `● In tolerance. ${size}.`, 'ok');
     else if (e > tol) done(base, `▲ Oversize. ${size}. There is still metal to remove.`, 'warn');
     else if (e < -tol) done(base, `■ Undersize. ${size}. Metal can't be added back.`, 'bad');
-    else done(base, `▲ Size is right but Ra ${s.ra.toFixed(1)} misses the ${p.ra} µm limit.${m.wear > 60 ? ' The tool is worn.' : cool ? ' Finish with a fine pass.' : ' Turn the coolant on.'}`, 'warn');
+    else done(base, `▲ Size is right but Ra ${s.ra.toFixed(1)} misses the ${p.ra} µm limit.${m.wear > 60 ? ' The tool is worn.' : cool ? ' It needs a finish cut.' : ' Turn the coolant on.'}`, 'warn');
   };
-  // The bar gives each step its own stretch: rough 0 to 46%, fine 46 to 74%, size 74 to 87%, scrap beyond.
-  const pos = (d: number) => d >= ALLOW ? Math.max(1, 46 - ((d - ALLOW) / 2.3) * 45) : d >= 50 + tol ? 46 + ((ALLOW - d) / (ALLOW - 50 - tol)) * 28 : d >= 50 - tol ? 74 + ((50 + tol - d) / (2 * tol)) * 13 : Math.min(98.5, 87 + ((50 - tol - d) / 0.35) * 12);
-  const step = feed === 'rough' ? 0 : 1, now = cutting && (step ? near : allow), dim = (on: boolean) => (on || s.over ? 1 : 0.35);
-  const say = s.over ? 'The part is finished.' : step === 0 ? (now ? 'Let go now, before it cuts too deep.' : 'Hold to rough cut. Let go in the blue zone.') : now ? 'Let go now. It is almost at size.' : near ? 'Almost there. Tap once more.' : 'Hold for a fine pass. Let go in the green zone.';
+  // The bar: rough 0 to 40%, finish 40 to 66%, size 66 to 83%, scrap beyond.
+  const pos = (d: number) => d >= ALLOW ? Math.max(1, 40 - ((d - ALLOW) / 2.3) * 39) : d >= 50 + tol ? 40 + ((ALLOW - d) / (ALLOW - 50 - tol)) * 26 : d >= 50 - tol ? 66 + ((50 + tol - d) / (2 * tol)) * 17 : Math.min(98.5, 83 + ((50 - tol - d) / 0.35) * 16);
+  const step = feed === 'rough' ? 0 : 1, now = cutting && (step ? near : allow);
+  const say = s.over ? 'The part is finished.' : now ? (step ? 'Let go now. It is almost at size.' : 'Let go now, before it cuts too deep.') : step && near ? 'Almost there. Tap once more.' : 'Hold until the marker reaches green.';
+  // Both steps read the same way: hold through amber, let go in green.
+  const HOLD = ['#fbbf24', 'Hold'], GO = ['#22c55e', 'Let go'], OFF = ['#e2e8f0', ''], SCRAP = ['#f87171', 'Scrap'];
+  const zones = s.over ? [OFF, OFF, ['#22c55e', 'At size'], SCRAP] : step ? [OFF, HOLD, GO, SCRAP] : [HOLD, GO, OFF, SCRAP], edge = [0, 40, 66, 83, 100];
   const h = 62 + (s.dia - 50) * 13, y = 88 - h / 2, marks = s.ra > 3.2 ? 0.5 : s.ra > 1.6 ? 0.2 : 0;
   return <>
-    <Steps names={['Rough cut', 'Fine pass']} at={s.over ? 2 : step} />
+    <Steps names={['Rough cut', 'Finish cut']} at={s.over ? 2 : step} />
     <Stage label="Lathe cutting a spinning steel bar">
       <rect x="16" y="164" width="608" height="34" rx="7" fill="#0e7490" /><rect x="26" y="152" width="588" height="14" rx="4" fill="#cbd5e1" /><rect x="16" y="22" width="132" height="132" rx="10" fill="#0891b2" />
       <rect x="28" y="38" width="108" height="50" rx="6" fill="#e2e8f0" /><text x="82" y="60" textAnchor="middle" className="num" fontSize="17" fontWeight="700" fill="#182230">{feed === 'rough' ? '850' : '1,850'} rpm</text><text x="82" y="79" textAnchor="middle" className="num" fontSize="14" fill="#4a5a70">{feed === 'rough' ? '0.35' : '0.06'} mm/r</text>
@@ -86,12 +89,12 @@ function Lathe({ sim, unit, done }: Play) {
       {cutting && <path className="arc" d={`M326 ${y + h}q14 -8 18 8m-30 -6q-14 2 -12 16`} stroke="#f59e0b" strokeWidth="3.5" fill="none" strokeLinecap="round" />}
       <rect x="500" y="46" width="108" height="108" rx="10" fill="#0e7490" /><polygon points="500,76 444,88 500,100" fill="#94a3b8" /><circle cx="608" cy="100" r="16" fill="#e2e8f0" stroke="#475569" strokeWidth="3" />
     </Stage>
-    <div className="px-4 pt-3 grid grid-cols-3 sm:flex sm:flex-wrap gap-x-3 sm:gap-x-7 gap-y-1"><Read k={`Diameter, target 50.000 ±${tol.toFixed(3)}`} v={`${s.dia.toFixed(3)} mm`} good={s.dia > 50.5 ? null : Math.abs(s.dia - 50) <= tol} /><Read k={`Finish, max ${p.ra} µm`} v={`Ra ${s.ra.toFixed(1)}`} good={s.ra <= p.ra!} /><Read k="Tool wear, dress above 60%" v={`${Math.round(m.wear)}%`} good={m.wear > 60 ? false : null} /></div>
+    <div className="px-4 pt-3 grid grid-cols-3 sm:flex sm:flex-wrap gap-x-3 sm:gap-x-7 gap-y-1"><Read k={`Diameter, 50 ±${tol.toFixed(3)}`} v={`${s.dia.toFixed(3)} mm`} good={s.dia > 50.5 ? null : Math.abs(s.dia - 50) <= tol} /><Read k={`Finish, max ${p.ra}`} v={`Ra ${s.ra.toFixed(1)}`} good={s.ra <= p.ra!} /><Read k="Tool wear, max 60%" v={`${Math.round(m.wear)}%`} good={m.wear > 60 ? false : null} /></div>
     <p className="px-4 pt-2 short:pt-1 text-[16px] short:text-[14px] font-bold" aria-live="polite" style={{ color: now ? '#15803d' : undefined }}>{say}</p>
-    <div className="px-4 pt-1.5"><div data-gauge className="relative h-8 short:h-6 rounded-full bg-white border border-line overflow-hidden">{([[0, 46, '#fde68a', step === 0], [46, 28, '#38bdf8', true], [74, 13, '#22c55e', step === 1], [87, 13, '#f87171', false]] as const).map(([left, width, background, on]) => <i key={left} className="absolute inset-y-0" style={{ left: `${left}%`, width: `${width}%`, background, opacity: dim(on) }} />)}<b className="absolute inset-y-0 w-[6px] -ml-[3px] bg-ink" style={{ left: `${pos(s.dia)}%` }} /></div>
-      <div className="relative h-5 text-[13px] font-bold">{([[23, '1 Rough', step === 0], [60, '2 Fine', step === 1], [80.5, 'Stop', step === 1]] as const).map(([left, t, on]) => <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${left}%`, color: on ? '#182230' : '#4a5a70' }}>{t}</span>)}<span className="absolute right-0 text-bad">Scrap</span></div></div>
+    <div className="px-4 pt-1.5"><div data-gauge className="relative h-8 short:h-6 rounded-full bg-white border border-line overflow-hidden">{zones.map(([background], i) => <i key={i} className="absolute inset-y-0" style={{ left: `${edge[i]}%`, width: `${edge[i + 1] - edge[i]}%`, background }} />)}<b className="absolute inset-y-0 w-[6px] -ml-[3px] bg-ink" style={{ left: `${pos(s.dia)}%` }} /></div>
+      <div className="relative h-5 text-[13px] font-bold">{zones.map(([, t], i) => t && <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${(edge[i] + edge[i + 1]) / 2}%`, color: t === 'Scrap' ? '#dc2626' : t === 'Hold' ? '#92400e' : '#15803d' }}>{t}</span>)}</div></div>
     <Pair part={unit.part}><EdgeZoom dia={s.dia} tol={tol} /></Pair>
-    <Row><button className="btn" aria-pressed={cool} onClick={() => setCool(!cool)}>Coolant {cool ? 'on' : 'off'}</button><button className="btn" onClick={() => { m.wear = 0; beep('ok'); }}>Dress tool</button><HoldButton bind={hold.bind} colour={now ? '#15803d' : step ? '#0369a1' : '#b45309'}>{now ? 'Let go now' : step ? (near && !s.over ? 'Tap to finish' : 'Hold for fine pass') : 'Hold to rough cut'}</HoldButton></Row>
+    <Row><button className="btn" aria-pressed={cool} onClick={() => setCool(!cool)}>Coolant {cool ? 'on' : 'off'}</button><button className="btn" onClick={() => { m.wear = 0; beep('ok'); }}>Dress tool</button><HoldButton bind={hold.bind} colour={now ? '#15803d' : '#b45309'}>{now ? 'Let go now' : step ? (near && !s.over ? 'Tap to finish' : 'Hold for finish cut') : 'Hold for rough cut'}</HoldButton></Row>
   </>;
 }
 
@@ -259,8 +262,8 @@ export default function Bench({ sim, id, clock, onSubmit, onNext, onClose, onAut
       {h ? <Finished.Provider value={!!res}><Game key={h.id} sim={sim} unit={h.unit} done={(r, note, tone) => { beep(tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : 'hit'); setRes({ note, tone, at: performance.now(), sec: onSubmit(r) }); }} /></Finished.Provider>
         : m.phase === 'setup' && live && m.downLeft <= 0 ? <Changeover id={id} p={1 - m.rem / m.total} prev={m.prev} next={live.part} left={m.rem} smed={sim.tools.smed} />
         : <div className="px-6 py-14 text-center bg-[#f4f6f9]"><p className="text-lg font-bold">{sim.over ? 'The shift has ended.' : m.downLeft > 0 ? `Broken down. ${Math.ceil(m.downLeft)} s to repair.` : m.phase === 'run' ? `Machine running, ${Math.ceil(m.rem)} s left.` : m.phase === 'dress' ? 'Fitting a new tool.' : m.phase === 'blocked' ? 'The finished pallet is blocked: the next bay is full.' : next ? (id === 'asm' ? 'A housing and a shaft are on their way.' : 'A part is on its way.') : upstream ? 'Parts are waiting at an earlier hands-on bay.' : id === 'asm' && m.q.length ? 'Assembly needs one housing and one shaft.' : more ? 'No parts here yet.' : `${STATIONS[id].name} has nothing left to make.`}</p>
-          <p className="text-mute mt-1">{next ? (ff ? 'Fast-forwarding to it.' : 'The clock is running.') : upstream ? 'Go back and work that bay, or set it to Auto-Run.' : rush ? 'A rush order is waiting for your answer. Go back to see it.' : more ? 'The next order is not here yet. Go back and tap Skip ahead.' : 'Go back to the campus to see the last parts ship.'}</p></div>}
-      {res && <div role="status" className="sticky -bottom-2 sm:-bottom-3 z-[1] flex flex-wrap items-center gap-3 px-4 py-3 font-bold" style={{ background: TONE[res.tone][0], color: TONE[res.tone][1] }}><span className="flex-1 basis-[240px]">{h && <span className="block text-[14px] font-semibold">{PARTS[h.unit.part].name}, {STATIONS[id].name} result</span>}{res.note}{res.sec > 0 && <span className="num font-medium"> +{Math.round(res.sec)} s on the clock.</span>}</span>{(next || rush) && <button className="btn go" autoFocus onClick={() => { if (early()) return; setRes(null); onNext(); }}>{rush ? 'See rush order' : 'Next part'}</button>}<button className={`btn ${next || rush ? '' : 'go'}`} onClick={() => early() || onClose()}>Campus</button></div>}
+          <p className="text-mute mt-1">{next ? (ff ? 'Fast-forwarding to it.' : 'The clock is running.') : upstream ? 'Go back and work that bay, or set it to Auto-Run.' : rush ? 'A rush order is waiting for your answer. Go back to see it.' : more ? 'The next order is not here yet. Go back and tap Skip ahead.' : 'Go back to the shop floor to see the last parts ship.'}</p></div>}
+      {res && <div role="status" className="sticky -bottom-2 sm:-bottom-3 z-[1] flex flex-wrap items-center gap-3 px-4 py-3 font-bold" style={{ background: TONE[res.tone][0], color: TONE[res.tone][1] }}><span className="flex-1 basis-[240px]">{h && <span className="block text-[14px] font-semibold">{PARTS[h.unit.part].name}, {STATIONS[id].name} result</span>}{res.note}{res.sec > 0 && <span className="num font-medium"> +{Math.round(res.sec)} s on the clock.</span>}</span>{(next || rush) && <button className="btn go" autoFocus onClick={() => { if (early()) return; setRes(null); onNext(); }}>{rush ? 'See rush order' : 'Next part'}</button>}<button className={`btn ${next || rush ? '' : 'go'}`} onClick={() => early() || onClose()}>Shop floor</button></div>}
       <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-[14px] text-mute"><span className="flex-1 basis-[260px]">{id === 'lathe' ? 'A CNC program' : 'Auto-Run'} takes {+cycleFor(id, 'auto', h?.unit.part ?? live?.part ?? 'shaft').toFixed(1)} s a part and {+setupFor('auto', h?.unit.part ?? live?.part ?? 'shaft').toFixed(1)} s a changeover, against {+cycleFor(id, 'hands', h?.unit.part ?? live?.part ?? 'shaft').toFixed(1)} s and {+setupFor('hands', h?.unit.part ?? live?.part ?? 'shaft').toFixed(1)} s by hand,{id === 'asm' ? ' and it leaves some bearings unseated' : ' and it misses bad stock'}.</span><button className="btn" onClick={onAuto}>{id === 'lathe' ? 'Run on CNC' : 'Set to Auto-Run'}</button></div>
     </div></div>;
 }

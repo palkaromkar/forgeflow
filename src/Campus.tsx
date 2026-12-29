@@ -182,7 +182,7 @@ export default function Campus({ sim, bays, selected, onSelect, quiet, nudge, aw
   const spare = IDS.filter(id => { const [x, y] = at(sim, id); return !bays.includes(id) && !bays.some(b => { const [p, q] = at(sim, b); return Math.abs(p - x) < 2.4 && Math.abs(q - y) < 1.8; }); });
   const recent = quiet ? [] : sim.events.filter(e => e.st && sim.t - e.t < 3 && ['scrap', 'rework', 'jidoka'].includes(e.kind));
   return <div data-map ref={box} className="absolute inset-0 overflow-clip" style={{ background: '#a7d489' }}>
-    <svg width="100%" height="100%" className={quiet ? '' : 'cursor-grab touch-none'} {...(quiet ? {} : moves)} aria-label="Factory campus" role="img">
+    <svg width="100%" height="100%" className={quiet ? '' : 'cursor-grab touch-none'} {...(quiet ? {} : moves)} aria-label="Shop floor" role="img">
       <g transform={`translate(${tx} ${ty}) scale(${k})`}>
         <Ground />{TREES.filter((t, i) => (t[1] < 0 || t[0] < 0) && (quiet || i % 3 === 0)).map((t, i) => <Tree key={i} x={t[0]} y={t[1]} s={t[2]} />)}
         <g><Shadow x={RAW[0]} y={RAW[1]} w={1.3} d={1.5} />{[0, 1, 2].map(l => [0, 1, 2 - l].slice(0, 3 - l).map((_, i) => <Box key={`${l}${i}`} x={RAW[0] + l * 0.18 + i * 0.4} y={RAW[1]} z={l * 0.28} w={0.32} d={1.5} h={0.26} c="#9fb0c3" />))}</g>

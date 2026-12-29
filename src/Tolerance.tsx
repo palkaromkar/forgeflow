@@ -33,7 +33,7 @@ export function Drawing({ part }: { part: PartId }) {
 /** The cut edge under a magnifier, against the upper and lower limit. */
 export function EdgeZoom({ dia, tol }: { dia: number; tol: number }) {
   const e = (dia - 50) / tol, y = (v: number) => 65 - Math.max(-2.6, Math.min(2.6, v)) * 23, far = e > 2.6, at = y(e), inside = Math.abs(e) <= 1, col = inside ? OK : e > 1 ? '#b45309' : BAD;
-  return <Card title="Cut edge, magnified" label={`Cut edge at ${dia.toFixed(3)} mm`} note={far ? 'Still far above the limits.' : inside ? '● Between the limits. Stop here.' : e > 1 ? '▲ Above the upper limit. Keep cutting.' : '■ Below the lower limit. Metal can\'t be added back.'}>
+  return <Card title="Cut edge, magnified" label={`Cut edge at ${dia.toFixed(3)} mm`} note={far ? 'Still far above the limits.' : inside ? '● Between the limits.' : e > 1 ? '▲ Above the upper limit. Keep cutting.' : '■ Below the lower limit. Metal can\'t be added back.'}>
     <rect width="330" height="130" fill="#f4f6f9" /><rect x="0" y={at} width="210" height={130 - at} fill="#94a3b8" /><path d={`M0 ${at}${'l7 -2 7 2'.repeat(15)}`} stroke={INK} strokeWidth="2" fill="none" />
     <rect x="0" y={y(1)} width="210" height={y(-1) - y(1)} fill="#22c55e" opacity=".3" />{[1, -1].map(k => <g key={k}><path d={`M0 ${y(k)}h216`} stroke={OK} strokeWidth="2" strokeDasharray="7 5" /><T x={322} y={y(k) + 5} a="end" fill={OK}>{k > 0 ? 'Upper' : 'Lower'} {(50 + k * tol).toFixed(3)}</T></g>)}
     <path d={`M210 ${at}l12 -6v12z`} fill={col} /><T x={322} y={70} a="end" size={15} fill={col}>{far ? 'Above view' : dia.toFixed(3)}</T></Card>;

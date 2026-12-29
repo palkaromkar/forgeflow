@@ -31,7 +31,7 @@ const GROUPS: [string, string, string[]][] = [
   ['What the lean tools do', 'SMED is set from published CNC results. The other two are estimates.', ['smed', 'poka', 'tpm']],
   ['Lathe upkeep and raw stock', 'The tool starts making bad parts above 60% wear.', ['wear', 'dress', 'down', 'stock']],
   ['Scrap risk by part', 'Against a typical part. 0.1 goes wrong a tenth as often.', ['bushing', 'plate', 'bracket', 'shaft', 'flange', 'housing', 'valve', 'gearbox'].map(p => `${p}.risk`)],
-  ['Money', '', ['late', 'premium', 'holding', 'fluid']],
+  ['Financials', '', ['late', 'premium', 'holding', 'fluid']],
 ];
 const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
 
