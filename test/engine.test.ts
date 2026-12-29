@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { moreFor, decline, CONTRACT_ORDER, WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
 import { restore, fresh } from '../src/save.ts';
+import { isOpen, starsFor, totalStars } from '../src/unlock.ts';
 import { tourFor } from '../src/tours.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, step, release, dress, report, startRun, load, demand, CONTRACTS, PARTS, IDS, LEDGER, type Sim, rankTools, capOf, setCustom, addBay, routeOf, DEFAULT_CUSTOM, CUSTOM, CUSTOM_BAYS, RULES, FIELDS, configure, targetOf, isChanged, queueOf, doNext, compareRules, STATIONS, WIN, isAluminium, REAL_SHOP, GLOBAL, PRESETS, cycleFor, WORK, setupFor } from '../src/engine.ts';
@@ -235,4 +236,17 @@ test('a bay has nothing more to do once every accepted order is past it', () => 
 test('extreme settings never break a shift', () => {
   for (const end of ['min', 'max'] as const) { configure(Object.fromEntries(Object.values(FIELDS).map(f => [f.key, f[end]]))); for (let contract = 0; contract < CONTRACTS.length; contract++) for (const tools of [{}, all]) { const r = report(run({ contract, seed: 2, tools })); assert.ok(Number.isFinite(r.profit) && Number.isFinite(targetOf(contract)), `${end} ${contract}`); } }
   configure({}); assert.equal(compareRules(run({ contract: 1, seed: 3 })).length, 5);
+});
+
+test('contracts open with stars, and never close again', () => {
+  const at = (x = {}) => CONTRACT_ORDER.filter(i => isOpen({ ...fresh, ...x }, i)), r = (stars: number) => ({ profit: 1, stars });
+  assert.deepEqual(at(), CONTRACT_ORDER.slice(0, 2)); assert.deepEqual(CONTRACT_ORDER.map(starsFor), [0, 0, 2, 4, 6, 8, 10, 12]);
+  assert.deepEqual(at({ bestEasy: { 0: r(2) } }), CONTRACT_ORDER.slice(0, 3));
+  // Easy and Normal don't add up on the same contract.
+  assert.equal(totalStars({ ...fresh, best: { 0: r(2) }, bestEasy: { 0: r(3) } }), 3);
+  assert.ok(isOpen({ ...fresh, best: { 7: r(0) } }, 7)); assert.ok(isOpen({ ...fresh, opened: [6] }, 6)); assert.ok(isOpen(fresh, CUSTOM)); assert.ok(isOpen(fresh, WEEK));
+  assert.equal(at({ gate: 'all' }).length, CONTRACT_ORDER.length);
+  // Two stars on every open contract is always enough for the next one.
+  for (let n = 2; n < CONTRACT_ORDER.length; n++) assert.ok(isOpen({ ...fresh, bestEasy: Object.fromEntries(CONTRACT_ORDER.slice(0, n).map(i => [i, r(2)])) }, CONTRACT_ORDER[n]));
+  assert.deepEqual(restore('{"v":1,"best":{"3":{"profit":9,"stars":1}}}').opened, []);
 });
