@@ -125,9 +125,10 @@ export function Machine({ id, phase, x, y }: { id: StationId; phase: string; x: 
 /** The delivery truck. Its cab points down the road. */
 export const Truck = memo(({ away, dock: [dx, dy] }: { away: boolean; dock: [number, number] }) => {
   const x = dx + 1.9, y = dy - 1.6, w = 1.25, L = 2.6, c = y + L + 0.08, poly = (f: string, ...p: [number, number, number][]) => <polygon points={pts(...p)} fill={f} />;
-  const Wheel = ({ k }: { k: number }) => <g><Side x={x + w - 0.1} y={k} z={0.23}><circle r=".25" fill="#0d151d" /></Side><Side x={x + w + 0.02} y={k} z={0.23}><circle r=".25" fill="#1c2732" /><circle r=".16" fill="#a3b0bc" /><circle r=".12" fill="#dbe3ea" /><circle r=".05" fill="#56636f" />{seq(5).map(i => <circle key={i} cx={0.085 * Math.cos(i * 1.257)} cy={0.085 * Math.sin(i * 1.257)} r=".016" fill="#334155" />)}</Side></g>;
-  return <g style={{ transition: 'transform 2.2s ease-in', transform: away ? `translate(${-9 * U}px, ${4.5 * U}px)` : 'none' }}>
+  const Wheel = ({ k }: { k: number }) => <g><Side x={x + w - 0.1} y={k} z={0.23}><circle r=".25" fill="#0d151d" /></Side><Side x={x + w + 0.02} y={k} z={0.23}><circle r=".25" fill="#1c2732" /><circle r=".16" fill="#a3b0bc" /><circle r=".12" fill="#dbe3ea" /><circle r=".05" fill="#56636f" /><g>{away && <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur=".5s" repeatCount="indefinite" />}{seq(5).map(i => <circle key={i} cx={0.085 * Math.cos(i * 1.257)} cy={0.085 * Math.sin(i * 1.257)} r=".016" fill="#334155" />)}</g></Side></g>;
+  return <g data-truck={away ? 'leaving' : 'docked'} style={{ transition: away ? 'transform 3.2s cubic-bezier(.55,0,.85,.6)' : 'none', transform: away ? `translate(${-20 * U}px, ${10 * U}px)` : 'none' }}>
     <polygon points={pts([x + 0.05, y - 0.05], [x + w + 0.45, y - 0.05], [x + w + 0.45, c + 1.25], [x + 0.05, c + 1.25])} fill="#101a24" opacity=".3" />
+    {away && [0, 0.8, 1.6].map(d => { const [a, b] = iso(x + w, y - 0.25, 0.3); return <circle key={d} className="puff" style={{ animationDelay: `-${d}s` }} cx={a} cy={b} r="8" fill="#cfd6dc" />; })}
     <Box x={x + 0.1} y={y} z={0.2} w={w - 0.2} d={L + 1.1} h={0.14} c="#2b3742" />{[y + 0.4, y + 0.98].map(k => <Wheel key={k} k={k} />)}
     <Box x={x + w - 0.16} y={y + 1.45} z={0.16} w={0.14} d={0.55} h={0.2} c="#aab6c2" />
     <Box x={x} y={y} z={0.4} w={w} d={L} h={1.5} c="#2a74dc" /><Band x={x} y={y} z={0.36} w={w} d={L} h={0.08} c="#cbd5de" /><Box x={x - 0.01} y={y - 0.01} z={1.86} w={w + 0.02} d={L + 0.02} h={0.07} c="#dbe3ea" />

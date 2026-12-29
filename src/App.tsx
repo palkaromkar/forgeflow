@@ -44,6 +44,12 @@ const needs = (sim: Sim, starts: Save['starts']) => [
   ...(isWorn(sim) ? ['tool'] : []),
   ...CONTRACTS[sim.contract].bays.filter(b => sim.st[b].mode === 'hands' && sim.st[b].phase === 'ready' && sim.st[b].downLeft <= 0)];
 const atBay = (sim: Sim, id: StationId) => ['setup', 'ready'].includes(sim.st[id].phase) && sim.st[id].downLeft <= 0;
+/** Lets the truck leave the picture before the results open. */
+function Depart({ onGone }: { onGone: () => void }) {
+  const go = useRef(onGone); go.current = onGone;
+  useEffect(() => { beep('ship'); const id = setTimeout(() => go.current(), 3700); return () => clearTimeout(id); }, []);
+  return null;
+}
 const isDone = (sim: Sim) => !sim.orders.some(o => !o.parent && (o.arr > sim.t || o.good < o.qty));
 
 export default function App({ saved }: { saved: string | null }) {
@@ -52,7 +58,7 @@ export default function App({ saved }: { saved: string | null }) {
   const [paused, setPaused] = useState(!!s.sim && s.screen === 'play'), [bench, setBench] = useState<StationId | null>(null), [sel, setSel] = useState<StationId | null>(null), [drawer, setDrawer] = useState(false), [speed, setSpeed] = useState(1), [ff, setFf] = useState(false), [skip, setSkip] = useState<Skip | null>(null), [focus, setFocus] = useState<number | null>(null);
   const tour = s.screen === 'play' && s.sim && !paused ? tourFor(s.sim, bench, s.tips, s.starts) : null;
   const demo = useRef<Sim>(null!); if (!demo.current) { demo.current = createSim({ contract: 7, T: 360, seed: 11 }); for (let i = 0; i < 450; i++) tickDemo(demo.current); }
-  const seen = useRef(s.sim?.seq ?? 0), ctl = useRef({ paused, bench, speed, ff, skip, tour: false }); ctl.current = { paused, bench, speed, ff, skip, tour: !!tour };
+  const seen = useRef(s.sim?.seq ?? 0), ctl = useRef({ paused, bench, speed, ff, skip, tour: false, leaving: false }); ctl.current = { paused, bench, speed, ff, skip, tour: !!tour, leaving: false };
   const save = () => platform.save(KEY, JSON.stringify(g.current)); freeze(paused || !!tour);
   const learned = (key: string) => set({ tips: [...s.tips, key] });
   const set = (p: Partial<Save>) => { Object.assign(g.current, p); save(); paint(); };
@@ -71,7 +77,7 @@ export default function App({ saved }: { saved: string | null }) {
     const loop = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000), c = ctl.current, G = g.current; last = now;
       if (G.screen === 'home') { tickDemo(demo.current, dt); if (demo.current.over) demo.current = createSim({ contract: 7, T: 360, seed: 11 }); }
-      else if (G.screen === 'play' && G.sim && !G.sim.over && !c.paused && !c.tour) {
+      else if (G.screen === 'play' && G.sim && !G.sim.over && !c.paused && !c.tour && !c.leaving) {
         if (c.ff && c.bench) { const st = G.sim.st[c.bench]; if (st.phase === 'ready' && st.downLeft <= 0 || !onItsWay(G.sim, c.bench)) { ctl.current.ff = false; setFf(false); } }
         acc += dt * (c.bench && c.ff ? (G.sim.st[c.bench].phase === 'setup' ? 2.6 : 6) : c.bench ? (G.clock === 'pause' ? 0 : G.clock === 'half' ? 0.5 : 1) : c.skip ? SKIP : c.speed);
         while (acc >= 0.05) { if (G.starts === 'auto') for (const o of G.sim.orders) if (!o.rush && o.rel === null && o.arr <= G.sim.t) release(G.sim, o.id); step(G.sim, 0.05); acc -= 0.05;
@@ -146,6 +152,8 @@ export default function App({ saved }: { saved: string | null }) {
     : yours ? { text: yours === 'asm' ? 'Gearbox parts are ready.' : `${PARTS[unitOf(sim, sim.st[yours].cur)!.part].name} is ready.`, label: `Start ${STATIONS[yours].name}`, go: () => open(yours), ticket: false } : null;
   // Everything is shipped: the rest of the shift has nothing in it, so run the clock out at once.
   const allDone = !tickets.length && !upcoming && !sim.over, results = () => { while (!sim.over) step(sim, 0.05); finish(); };
+  // The truck drives off with the goods while the clock waits, and then the results open. The ref is read by the loop.
+  const leaving = allDone && !bench; ctl.current.leaving = leaving;
   // With nothing to do, say so, and offer to skip the wait at the player's own station.
   const station = c.bays.find(b => sim.st[b].mode === 'hands'), coming = !!station && onItsWay(sim, station), left = demand(sim) - sim.m.shipped;
   const hint = skip ? 'Skipping ahead…' : move || sim.over || allDone ? null : coming ? `Parts are on their way to ${STATIONS[station!].name}.` : !left ? `All ${demand(sim)} shipped. A rush order may still come.` : station && !moreFor(sim, station) ? `${STATIONS[station].name} is done. ${left} still to ship.` : !tickets.length ? 'Waiting for the next order.' : 'The bays are working. Nothing for you right now.';
@@ -153,8 +161,9 @@ export default function App({ saved }: { saved: string | null }) {
   // Your own station opens with one tap when a part is there or on its way. Other bays show what they are doing.
   const touch = (id: StationId) => { setDrawer(false); setSkip(null); const st = sim.st[id]; if (st.mode === 'hands' && st.downLeft <= 0 && (st.phase === 'ready' || onItsWay(sim, id))) { open(id); return; } setSel(sel === id ? null : id); };
   return <div className="relative h-full overflow-clip">
-    <Campus sim={sim} bays={c.bays} selected={sel} routes={routes} follow={yours ? null : shown?.id ?? null} onSelect={touch} nudge={!sel && !bench && !paused ? yours : null} />
-    {allDone && !bench && !paused && !sel && !drawer && <div className="absolute left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 top-[68px] sm:top-[70px] z-10 rounded-2xl bg-cobalt text-white pl-4 pr-1.5 py-1.5 min-h-[56px] flex items-center gap-3 shadow-lg sm:w-max"><span className="font-bold flex-1">All orders shipped.</span><button className="btn shrink-0" onClick={results}>See results</button></div>}
+    {leaving && !paused && !sel && !drawer && !tour && <Depart onGone={results} />}
+    <Campus away={leaving} sim={sim} bays={c.bays} selected={sel} routes={routes} follow={yours ? null : shown?.id ?? null} onSelect={touch} nudge={!sel && !bench && !paused ? yours : null} />
+    {allDone && !bench && !paused && !sel && !drawer && <div className="absolute left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 top-[68px] sm:top-[70px] z-10 rounded-2xl bg-cobalt text-white pl-4 pr-1.5 py-1.5 min-h-[56px] flex items-center gap-3 shadow-lg sm:w-max"><span className="font-bold flex-1">All orders shipped. The truck is leaving.</span><button className="btn shrink-0" onClick={results}>See results</button></div>}
     {hint && !bench && !paused && !sel && !drawer && <div className={`${skip || canSkip ? 'short:!p-0 short:!top-3 short:!bg-transparent short:!shadow-none' : 'short:!hidden'} absolute left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 top-[68px] sm:top-[70px] z-10 rounded-2xl bg-white/95 shadow-md pl-4 pr-1.5 py-1.5 min-h-[48px] flex items-center gap-3 sm:w-max sm:max-w-[600px]`}><span className="font-semibold flex-1 text-mute short:hidden">{hint}</span>{skip ? <button className="btn shrink-0" onClick={() => setSkip(null)}>Stop</button> : canSkip && <button className="btn go shrink-0" onClick={ahead}>Skip ahead</button>}</div>}
     <div className="absolute top-3 inset-x-3 flex items-start gap-2 z-[11] pointer-events-none [&>*]:pointer-events-auto">
       <div data-tour="status" className="pill flex items-center gap-x-3 sm:gap-x-4 px-3 sm:px-4 min-h-[48px] text-[15px] font-bold whitespace-nowrap min-w-0"><span className="hidden md:inline short:!hidden">{c.name}, {sim.easy ? 'Easy, ' : ''}round {sim.round}</span>{sim.plan && <span aria-label="Day">{DAYS[Math.min(4, Math.floor(sim.t / DAY))]}</span>}<span className="leading-none sm:leading-normal"><span className="num sm:text-lg" aria-label="Time left">{mmss(sim.T - sim.t)}</span><Cap>left</Cap></span><span className="leading-none sm:leading-normal"><span className="num">{sim.m.shipped}/{demand(sim)}</span><span className="hidden sm:inline"> shipped</span><Cap>shipped</Cap></span><span className="leading-none sm:leading-normal"><span className="num" style={{ color: r.profit >= goalOf(sim.contract, sim.T, sim.easy) ? '#15803d' : undefined }}>{usd(r.profit)}</span><Cap>{`of ${usd(goalOf(sim.contract, sim.T, sim.easy))} goal`}</Cap></span></div>

@@ -46,12 +46,14 @@ export default function Campus({ sim, bays, selected, onSelect, quiet, nudge, aw
   const target = !quiet && nudge ? nudge : null, home = useRef<{ z: number; x: number; y: number } | null>(null), now = useRef(view); now.current = view;
   useEffect(() => {
     let to: typeof view;
-    if (target) { home.current ??= now.current; const [x, y] = at(sim, target), [a, b] = iso(x + 1.1, y + 1.4), z = Math.max(now.current.z || auto, tall ? auto * 1.18 : auto), kk = base * z; to = { z, x: (cx - a) * kk * (tall ? 1 : 0.45), y: (cy - b) * kk * (tall || short ? 1 : 0.45) }; }
+    // The truck is leaving: show the road, wherever the player had moved the view.
+    if (away) { home.current = null; to = { z: auto, x: tall ? size.w * 0.24 - (640 - cx) * base * auto : 0, y: 0 }; }
+    else if (target) { home.current ??= now.current; const [x, y] = at(sim, target), [a, b] = iso(x + 1.1, y + 1.4), z = Math.max(now.current.z || auto, tall ? auto * 1.18 : auto), kk = base * z; to = { z, x: (cx - a) * kk * (tall ? 1 : 0.45), y: (cy - b) * kk * (tall || short ? 1 : 0.45) }; }
     else if (home.current) { to = { ...home.current, z: home.current.z || auto }; home.current = null; } else return;
     const from = { ...now.current, z: now.current.z || auto }, t0 = performance.now(); let id = 0;
     const go = (t: number) => { const p = Math.min(1, Math.max(0, (t - t0) / 420)), e = 1 - (1 - p) ** 3; setView({ z: from.z + (to.z - from.z) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }); if (p < 1 && !drag.current.size) id = requestAnimationFrame(go); };
     id = requestAnimationFrame(go); return () => cancelAnimationFrame(id);
-  }, [target]);
+  }, [target, away]);
   // A tap on the floor picks the machine under the finger, so the drawing works as well as its label.
   const pressed = useRef({ x: 0, y: 0, far: false });
   const tap = (e: React.PointerEvent) => { const o = box.current!.getBoundingClientRect(), wx = (e.clientX - o.left - tx) / k, wy = (e.clientY - o.top - ty) / k; const hit = bays.map(id => { const [x, y] = at(sim, id), [a, b] = iso(x + 1.1, y + 0.9, 0.7); return { id, d: Math.hypot(wx - a, wy - b) }; }).sort((p, q) => p.d - q.d)[0]; if (hit && hit.d < Math.max(66, 30 / k)) onSelect?.(hit.id); };
