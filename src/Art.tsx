@@ -41,27 +41,27 @@ export function Box({ x, y, z = 0, w, d, h, c, flat }: P3 & { w: number; d: numb
 }
 // Drawing planes. Inside them one unit is one metre: Front runs along x and up, Side along y and up, Top along x and y.
 const plane = (a: number, b: number, c: number, d: number) => ({ x, y, z = 0, children, o }: P3 & { children: ReactNode; o?: number }) => <g opacity={o} transform={`matrix(${a} ${b} ${c} ${d} ${iso(x, y, z).join(' ')})`}>{children}</g>;
-const Front = plane(U, U / 2, 0, -U * 0.9), Side = plane(-U, U / 2, 0, -U * 0.9), Top = plane(U, U / 2, -U, U / 2);
+export const Front = plane(U, U / 2, 0, -U * 0.9), Side = plane(-U, U / 2, 0, -U * 0.9), Top = plane(U, U / 2, -U, U / 2);
 const R = ({ a, b, w, h, c, r, ...p }: { a: number; b: number; w: number; h: number; c: string; r?: number } & Omit<React.SVGProps<SVGRectElement>, 'r'>) => <rect x={a} y={b} width={w} height={h} rx={r} fill={c} {...p} />;
-const Soft = ({ x, y, w, d }: P3 & { w: number; d: number }) => { const [a, b] = iso(x + w / 2, y + d / 2); return <ellipse cx={a} cy={b + 3} rx={(w + d) * U * 0.62} ry={(w + d) * U * 0.32} fill="url(#a-sh)" />; };
+export const Soft = ({ x, y, w, d }: P3 & { w: number; d: number }) => { const [a, b] = iso(x + w / 2, y + d / 2); return <ellipse cx={a} cy={b + 3} rx={(w + d) * U * 0.62} ry={(w + d) * U * 0.32} fill="url(#a-sh)" />; };
 /** A strip around the two visible sides of a box. */
-const Band = ({ x, y, z = 0, w, d, h, c }: P3 & { w: number; d: number; h: number; c: string }) => <g><polygon points={pts([x, y + d, z], [x + w, y + d, z], [x + w, y + d, z + h], [x, y + d, z + h])} fill={shade(c, 0.95)} /><polygon points={pts([x + w, y, z], [x + w, y + d, z], [x + w, y + d, z + h], [x + w, y, z + h])} fill={shade(c, 0.74)} /></g>;
+export const Band = ({ x, y, z = 0, w, d, h, c }: P3 & { w: number; d: number; h: number; c: string }) => <g><polygon points={pts([x, y + d, z], [x + w, y + d, z], [x + w, y + d, z + h], [x, y + d, z + h])} fill={shade(c, 0.95)} /><polygon points={pts([x + w, y, z], [x + w, y + d, z], [x + w, y + d, z + h], [x + w, y, z + h])} fill={shade(c, 0.74)} /></g>;
 /** An upright cylinder. */
-function Cyl({ x, y, z = 0, r, h, c, top }: P3 & { r: number; h: number; c: string; top?: string }) {
+export function Cyl({ x, y, z = 0, r, h, c, top }: P3 & { r: number; h: number; c: string; top?: string }) {
   const [a, b] = iso(x, y, z), rx = r * U * 1.38, ry = rx / 2, t = b - h * U * 0.9, d = `M${a - rx} ${t}V${b}A${rx} ${ry} 0 0 0 ${a + rx} ${b}V${t}z`;
   return <g><path d={d} fill={c} /><path d={d} fill="url(#a-c)" /><ellipse cx={a} cy={t} rx={rx} ry={ry} fill={top ?? shade(c, 1.15)} stroke="#fff" strokeOpacity=".35" /></g>;
 }
 /** A cylinder lying along x (or y), with its near end showing. */
-function Bar({ x, y, z = 0, l, r, c, along = 'x', end }: P3 & { l: number; r: number; c: string; along?: 'x' | 'y'; end?: string }) {
+export function Bar({ x, y, z = 0, l, r, c, along = 'x', end }: P3 & { l: number; r: number; c: string; along?: 'x' | 'y'; end?: string }) {
   const [a, b] = iso(x, y, z), [e, f] = along === 'x' ? iso(x + l, y, z) : iso(x, y + l, z), w = r * U * 1.85, k = { x1: a, x2: e }, q = (o: number, sw: number, st: string, op = 1) => <line {...k} y1={b + o * w} y2={f + o * w} stroke={st} strokeWidth={sw * w} strokeOpacity={op} />, Cap = along === 'x' ? Side : Front;
   return <g>{q(0, 1, shade(c, 0.62))}{q(-0.1, 0.72, c)}{q(-0.24, 0.2, '#ffffff', 0.55)}<Cap x={along === 'x' ? x + l : x} y={along === 'x' ? y : y + l} z={z}><circle r={r} fill={end ?? shade(c, 1.12)} stroke={shade(c, 0.6)} strokeWidth=".02" /></Cap></g>;
 }
-const Bolts = ({ at }: { at: [number, number][] }) => <>{at.map(([a, b], i) => <circle key={i} cx={a} cy={b} r=".028" fill="#334155" fillOpacity=".7" />)}</>;
-const Vents = ({ a, b, w, n = 4 }: { a: number; b: number; w: number; n?: number }) => <>{seq(n).map(i => <rect key={i} x={a} y={b + i * 0.075} width={w} height=".035" fill="#0f1c28" fillOpacity=".5" />)}</>;
-const Hazard = ({ a, b, w, h = 0.09 }: { a: number; b: number; w: number; h?: number }) => <g><rect x={a} y={b} width={w} height={h} fill="#facc15" />{seq(Math.floor(w / 0.16)).map(i => <path key={i} d={`M${a + i * 0.16} ${b}h.08l.05 ${h}h-.08z`} fill="#1f2937" />)}</g>;
-const Gauge = ({ a, b, r = 0.09 }: { a: number; b: number; r?: number }) => <g><circle cx={a} cy={b} r={r} fill="#fff" stroke="#334155" strokeWidth=".025" /><path d={`M${a} ${b}l${r * 0.6} ${r * 0.35}`} stroke="#dc2626" strokeWidth=".022" /></g>;
+export const Bolts = ({ at }: { at: [number, number][] }) => <>{at.map(([a, b], i) => <circle key={i} cx={a} cy={b} r=".028" fill="#334155" fillOpacity=".7" />)}</>;
+export const Vents = ({ a, b, w, n = 4 }: { a: number; b: number; w: number; n?: number }) => <>{seq(n).map(i => <rect key={i} x={a} y={b + i * 0.075} width={w} height=".035" fill="#0f1c28" fillOpacity=".5" />)}</>;
+export const Hazard = ({ a, b, w, h = 0.09 }: { a: number; b: number; w: number; h?: number }) => <g><rect x={a} y={b} width={w} height={h} fill="#facc15" />{seq(Math.floor(w / 0.16)).map(i => <path key={i} d={`M${a + i * 0.16} ${b}h.08l.05 ${h}h-.08z`} fill="#1f2937" />)}</g>;
+export const Gauge = ({ a, b, r = 0.09 }: { a: number; b: number; r?: number }) => <g><circle cx={a} cy={b} r={r} fill="#fff" stroke="#334155" strokeWidth=".025" /><path d={`M${a} ${b}l${r * 0.6} ${r * 0.35}`} stroke="#dc2626" strokeWidth=".022" /></g>;
 /** Signal tower: green while working, amber otherwise, red on a stop. */
-const Tower = ({ x, y, z, phase }: P3 & { phase: string }) => <g><Cyl x={x} y={y} z={z} r={0.02} h={0.16} c="#64748b" />{[['#dc2626', phase === 'down'], ['#f59e0b', phase !== 'run' && phase !== 'down'], ['#22c55e', phase === 'run']].reverse().map(([c, on], i) => <Cyl key={i} x={x} y={y} z={(z ?? 0) + 0.16 + i * 0.12} r={0.055} h={0.12} c={on ? c as string : shade(c as string, 0.45)} />)}</g>;
+export const Tower = ({ x, y, z, phase }: P3 & { phase: string }) => <g><Cyl x={x} y={y} z={z} r={0.02} h={0.16} c="#64748b" />{[['#dc2626', phase === 'down'], ['#f59e0b', phase !== 'run' && phase !== 'down'], ['#22c55e', phase === 'run']].reverse().map(([c, on], i) => <Cyl key={i} x={x} y={y} z={(z ?? 0) + 0.16 + i * 0.12} r={0.055} h={0.12} c={on ? c as string : shade(c as string, 0.45)} />)}</g>;
 
 export function Machine({ id, phase, x, y }: { id: StationId; phase: string; x: number; y: number }) {
   const on = phase === 'run', P = (a: number, b: number, z = 0) => iso(x + a, y + b, z);

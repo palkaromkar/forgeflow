@@ -12,7 +12,7 @@ Solo manufacturing game for the web and Android, version 0.5, built from the pla
 | `src/engine.ts` | The simulation: parts, routes, contracts, costs, defects, lean tools, report. No UI, JSON state, so it can move to a server for team rooms. |
 | `src/Campus.tsx` | Isometric campus, pan and zoom, station labels |
 | `src/Tolerance.tsx` | Workbench drawings, magnified limits, fit diagram and QC charts |
-| `src/machines.ts`, `src/Scenes.tsx`, `src/Story.tsx` | What each machine does in plain words, its moving picture, the opening story and the machine guide. A later pack adds its machines and its own story here |
+| `src/machines.ts`, `src/Close.tsx`, `src/Scenes.tsx`, `src/Story.tsx` | What each machine does in plain words, its moving picture, the opening story and the machine guide. A later pack adds its machines and its own story here |
 | `src/Bench.tsx` | Six hands-on workbenches and the changeover view |
 | `src/Vsm.tsx` | Value stream map with the standard symbols, drawn top to bottom on narrow screens so it always fits |
 | `src/Plan.tsx` | Weekly plan: order book, capacity grid, plan against actual |

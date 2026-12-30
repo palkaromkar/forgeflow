@@ -204,7 +204,7 @@ test('a rush order can be declined until it starts, and the debrief replays resp
 });
 test('each tutorial popup shows once, and names the station the player works at', () => {
   const s = createSim({ contract: 7, modes: { asm: 'hands' } }), a = tourFor(s, null, [], 'auto')!;
-  assert.equal(a.key, 'start'); assert.match(a.tips[0].title, /Assembly/);
+  assert.equal(a.key, 'start'); assert.match(a.tips[0].title, /assembly/);
   assert.equal(tourFor(s, null, ['start'], 'auto')!.key, 'kit'); assert.equal(tourFor(s, null, ['start', 'kit'], 'auto'), null);
   assert.equal(tourFor(s, 'asm', ['all'], 'auto'), null);
 });
