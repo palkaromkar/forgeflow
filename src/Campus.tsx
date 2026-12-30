@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Ground, Machine, PART_COLOUR, Pallet, PartShape, Stock, Tree, Truck, U, Worker, iso, pts } from './Art.tsx';
 import { moreFor, IDS, STATIONS, at, capOf, flowsOf, routeOf, pathOf, load, type PartId, type Sim, type StationId } from './engine.ts';
 
@@ -37,7 +37,8 @@ export interface Route { part: PartId; strong: boolean }
 
 export default function Campus({ sim, bays, selected, onSelect, quiet, nudge, away, routes = [], follow = null }: { /** Routes to draw. Empty until the player taps an order. */ routes?: Route[]; /** The order to follow. Parts of other orders fade. */ follow?: number | null; sim: Sim; bays: StationId[]; selected?: StationId | null; onSelect?: (id: StationId) => void; quiet?: boolean; nudge?: StationId | null; away?: boolean }) {
   const box = useRef<HTMLDivElement>(null), [size, setSize] = useState({ w: 1000, h: 700 }), [view, setView] = useState({ z: 0, x: 0, y: 0 }), drag = useRef(new Map<number, { x: number; y: number }>());
-  useEffect(() => { const el = box.current!, ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight })); ro.observe(el); return () => ro.disconnect(); }, []);
+  // Measured before the first paint, so the shop never appears at one size and jumps to another.
+  useLayoutEffect(() => { const el = box.current!, fit = () => setSize({ w: el.clientWidth, h: el.clientHeight }), ro = new ResizeObserver(fit); fit(); ro.observe(el); return () => ro.disconnect(); }, []);
   const tall = size.w < size.h * 1.05, short = !quiet && size.h < 480, base = Math.min(size.w / 1130, (size.h - (quiet ? 0 : size.h < 480 ? 60 : 225)) / 660), auto = tall ? Math.min(1.3, (size.h * 0.62) / 640 / base) : 1, z = view.z || auto, k = Math.max(0.2, base * z);
   // World centre, nudged up so the bottom tickets don't cover the floor.
   const cx = tall ? 200 : 160, cy = 262, tx = size.w / 2 - cx * k + view.x, ty = size.h / 2 - cy * k + view.y - (quiet ? 0 : short ? 35 : -8);

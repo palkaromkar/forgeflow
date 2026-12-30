@@ -38,4 +38,4 @@ export function Guide({ at, onStory, onClose }: { at?: StationId; onStory: () =>
     <button className="btn w-full mt-4" onClick={onStory}>Watch the story again</button></>}</div></div>;
 }
 /** The i button. */
-export const Info = ({ onClick, label = 'Machine guide', className = '' }: { onClick: () => void; label?: string; className?: string }) => <button aria-label={label} onClick={onClick} className={`w-11 h-11 shrink-0 grid place-items-center cursor-pointer ${className}`}><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" fill="#1d6fe2" /><circle cx="13" cy="7.3" r="1.9" fill="#fff" /><path d="M13 11.5v8" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" /></svg></button>;
+export const Info = ({ onClick, machine, className = '' }: { onClick: () => void; machine?: string; className?: string }) => <button aria-label={machine ? `Guide to ${machine}` : undefined} onClick={onClick} className={`btn shrink-0 ${className}`}>{machine ? 'Guide' : 'Machine guide'}</button>;
