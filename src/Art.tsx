@@ -1,6 +1,7 @@
 // The drawings on the shop floor: machines, building, truck. All of it is plain SVG, so it stays sharp and small.
 import { memo, type ReactNode } from 'react';
 import type { PartId, StationId } from './engine.ts';
+import { NAME } from './name.ts';
 
 export const U = 46;
 export const iso = (x: number, y: number, z = 0): [number, number] => [(x - y) * U, (x + y) * U * 0.5 - z * U * 0.9];
@@ -132,7 +133,7 @@ export const Truck = memo(({ away, dock: [dx, dy] }: { away: boolean; dock: [num
     <Box x={x + 0.1} y={y} z={0.2} w={w - 0.2} d={L + 1.1} h={0.14} c="#2b3742" />{[y + 0.4, y + 0.98].map(k => <Wheel key={k} k={k} />)}
     <Box x={x + w - 0.16} y={y + 1.45} z={0.16} w={0.14} d={0.55} h={0.2} c="#aab6c2" />
     <Box x={x} y={y} z={0.4} w={w} d={L} h={1.5} c="#2a74dc" /><Band x={x} y={y} z={0.36} w={w} d={L} h={0.08} c="#cbd5de" /><Box x={x - 0.01} y={y - 0.01} z={1.86} w={w + 0.02} d={L + 0.02} h={0.07} c="#dbe3ea" />
-    <Side x={x + w} y={y} z={0.44}>{seq(17).map(i => <path key={i} d={`M${0.15 + i * 0.145} 0v1.42`} stroke="#0b2f66" strokeOpacity=".34" strokeWidth=".025" />)}<rect x=".28" y=".5" width="2.04" height=".5" rx=".04" fill="#f8fafc" /><text transform="translate(2.2 .64) scale(-1 -1)" fontSize=".34" fontWeight="800" fill="#1d5fc0" textLength="1.8" lengthAdjust="spacingAndGlyphs">ForgeFlow</text><path d="M0 .08h2.6" stroke="#f59e0b" strokeWidth=".04" strokeDasharray=".16 .1" /></Side>
+    <Side x={x + w} y={y} z={0.44}>{seq(17).map(i => <path key={i} d={`M${0.15 + i * 0.145} 0v1.42`} stroke="#0b2f66" strokeOpacity=".34" strokeWidth=".025" />)}<rect x=".28" y=".5" width="2.04" height=".5" rx=".04" fill="#f8fafc" /><text transform="translate(2.23 .67) scale(-1 -1)" fontSize=".235" fontWeight="800" fill="#1d5fc0" textLength="1.86" lengthAdjust="spacingAndGlyphs">{NAME}</text><path d="M0 .08h2.6" stroke="#f59e0b" strokeWidth=".04" strokeDasharray=".16 .1" /></Side>
     <Top x={x} y={y} z={1.93}>{seq(6).map(i => <path key={i} d={`M.06 ${0.35 + i * 0.38}h1.13`} stroke="#0b1622" strokeOpacity=".12" strokeWidth=".025" />)}</Top>
     <Box x={x + 0.08} y={y + L} z={1.3} w={w - 0.16} d={0.2} h={0.46} c="#dbe3ea" />
     {/* Cab: side, roof, sloping windscreen, nose. */}

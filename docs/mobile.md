@@ -1,6 +1,6 @@
 # Android and iOS
 
-The plan is to wrap this web build with [Capacitor](https://capacitorjs.com), so one codebase serves the browser, Android and iOS. Nothing native is installed yet. A rewrite in Unity or React Native would mean redoing every screen, and the game has no need for it: it is SVG and text at a few dozen moving parts.
+The plan is to wrap this web build with [Capacitor](https://capacitorjs.com), so one codebase serves the browser, Android and iOS. The Android app is in `android/`. iOS comes later. A rewrite in Unity or React Native would mean redoing every screen, and the game has no need for it: it is SVG and text at a few dozen moving parts.
 
 ## Already in place
 
@@ -12,14 +12,24 @@ The plan is to wrap this web build with [Capacitor](https://capacitorjs.com), so
 - **Touch.** Every action is a tap or a hold, with targets of about 44 px. No drag, hover or keyboard is needed.
 - **Notches.** The page keeps clear of the safe areas in both orientations.
 
-## When we package it
+## The Android app
 
-1. Add `@capacitor/core`, `cli`, `android`, `ios`, `app`, `haptics` and `preferences`. Set `webDir` to `dist`.
-2. Write a native version of `src/platform.ts`: Preferences for `load` and `save`, Haptics for `buzz`, and the App plugin's `appStateChange` and `backButton` events for `onHide` and `onBack`. If `onBack` returns false, minimise the app. Don't rely on `localStorage`: iOS can clear it.
-3. Add the icon, splash screen, app ID and store listing.
-4. Test frame rate and battery on a cheap Android phone and an older iPhone.
+- App ID `com.shopfloorrush.game`. It can change until the first upload to Google Play, and never after. The test build adds `.test`, so it installs beside the Play version.
+- Build: `npm run android`. It needs Node 24, JDK 21 and the Android SDK (platform 37, build tools), with `ANDROID_HOME` set. The app lands in `android/app/build/outputs/apk/debug/`.
+- `src/platform.ts` picks the native version inside the app: Preferences for saves, Haptics, the back button (it minimises the app from the landing page) and pausing in the background.
+- Progress can be saved to a file and loaded again, from Settings. Android's own backup covers the save as well.
+- The phone's font size is ignored for now, because the screens are fitted to the default size.
+- Icons come from `android/icon/foreground.svg`. Redraw them with `node android/icon/make.cjs`.
+- The version is set in `package.json`, `src/name.ts` and `android/app/build.gradle`. `versionCode` must go up with every upload.
+- The name is set in `src/name.ts`, `index.html`, `capacitor.config.json` and `android/app/src/main/res/values/strings.xml`.
 
-iOS builds need a Mac with Xcode and a paid Apple Developer account. Android needs a Google Play developer account. Check the current store fees and rules at that point.
+In the app, contracts open only with stars. The web build keeps an "All open" setting for testing.
+
+## Still to do
+
+1. Try it on a cheap phone: frame rate, battery, sound, and a long shift in the background.
+2. An upload key, a store listing and a privacy policy, then the closed test.
+3. iOS needs a Mac with Xcode and a paid Apple Developer account: `npx cap add ios`.
 
 ## Rules for new code
 

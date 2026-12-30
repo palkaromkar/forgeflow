@@ -1,8 +1,12 @@
 import type { Save } from './save.ts';
 import { useEffect, useRef, useState } from 'react';
-import { CONTRACT_ORDER, FIELDS, IDS, PARTS, RULES, STATIONS, isChanged, PRESETS, type Config, type PartId, type Rule } from './engine.ts';
+import { CONTRACT_ORDER, FIELDS, IDS, PARTS, RULES, STATIONS, configure, setCustom, isChanged, PRESETS, type Config, type PartId, type Rule } from './engine.ts';
 import { PartIcon } from './Art.tsx';
 import { isOpen, totalStars } from './unlock.ts';
+import { platform } from './platform.ts';
+import { NAME, VERSION } from './name.ts';
+import { copyOf, readCopy } from './save.ts';
+import { setMuted } from './sound.ts';
 
 export const RULE: Record<Rule, [string, string]> = {
   fifo: ['First in, first out', 'Parts run in the order they arrive. Simple, but blind to due dates and changeovers.'],
@@ -36,7 +40,18 @@ const GROUPS: [string, string, string[]][] = [
 ];
 const WINDOWS: [string, string][] = [['forge', 'Forging strike'], ['cast', 'Casting pour'], ['weld', 'Welding speed, steel'], ['weldAl', 'Welding speed, aluminium'], ['mill', 'Milling chip load'], ['asm', 'Bearing press']];
 
-export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, onWeek, onClose }: { play: Pick<Save, 'hand' | 'T' | 'clock' | 'tips' | 'starts' | 'gate' | 'best' | 'bestEasy' | 'opened'>; onPlay: (p: Partial<Save>) => void; cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onWeek: () => void; onClose: () => void }) {
+/** Keep progress in a file, so it survives a new phone or a reinstall. */
+function Copy({ save, onLoad }: { save: Save; onLoad: (p: Partial<Save>) => void }) {
+  const [note, setNote] = useState(''), [got, setGot] = useState<Save | null>(null), file = useRef<HTMLInputElement>(null);
+  const read = async (f?: File) => { if (!f) return; const copy = readCopy(await f.text().catch(() => '')); setGot(copy); setNote(copy ? '' : 'That file is not a saved game.'); };
+  return <section><h2 className="text-[19px] font-extrabold">Your progress</h2><p className="text-[14px] text-mute mb-2">Save a copy before you change phones or reinstall.</p>
+    <div className="flex flex-wrap gap-2"><button className="btn" onClick={async () => { setNote(''); if (!await platform.share!(`shop-floor-rush-${new Date().toISOString().slice(0, 10)}.json`, copyOf(save))) setNote('The copy could not be made. Check that the phone has free space.'); }}>Save a copy</button><button className="btn" onClick={() => file.current!.click()}>Load a copy</button></div>
+    <input ref={file} type="file" accept="application/json,.json" hidden onChange={e => { void read(e.target.files?.[0]); e.target.value = ''; }} />
+    {note && <p role="status" className="mt-2 text-[14px] font-semibold text-bad">{note}</p>}
+    {got && <div className="mt-2 rounded-xl border-2 border-line p-3"><p className="text-[15px] font-semibold">This copy has {totalStars(got)} stars. It replaces your progress and settings on this phone.</p><div className="flex gap-2 mt-2"><button className="btn flex-1" onClick={() => setGot(null)}>Cancel</button><button className="btn go flex-1" onClick={() => { configure(got.cfg); setCustom(got.custom); setMuted(got.muted); onLoad(got); setGot(null); }}>Use this copy</button></div></div>}</section>;
+}
+
+export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, onWeek, onClose }: { play: Save; onPlay: (p: Partial<Save>) => void; cfg: Config; rule: Rule; onChange: (c: Config) => void; onRule: (r: Rule) => void; onWeek: () => void; onClose: () => void }) {
   const [wipe, setWipe] = useState(false), top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.focus(); }, []);
   const set = (id: string, v: number | null) => { const n = { ...cfg }; if (v === null) delete n[id]; else n[id] = v; onChange(n); };
   const num = (id: string) => <Num key={id} id={id} cfg={cfg} set={set} />, H = 'text-[19px] font-extrabold', th = 'text-[13px] font-bold text-mute text-right leading-tight', any = Object.keys(cfg).length > 0 || rule !== 'fifo';
@@ -49,11 +64,12 @@ export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, on
       <section><h2 className={H}>Clock while you work a bay</h2><p className="text-[14px] text-mute mb-2">Paused gives you time to think. Live is hardest.</p><div className="seg">{([['pause', 'Paused'], ['half', 'Half'], ['live', 'Live']] as const).map(([t, n]) => <button key={t} aria-pressed={play.clock === t} onClick={() => onPlay({ clock: t })}>{n}</button>)}</div></section>
       <section><h2 className={H}>Starting orders</h2><p className="text-[14px] text-mute mb-2">Choosing when to start keeps the floor clear, but it is one more thing to watch. Rush orders always ask you.</p><div className="seg">{([['auto', 'By themselves'], ['me', 'I start them']] as const).map(([k, n]) => <button key={k} aria-pressed={play.starts === k} onClick={() => onPlay({ starts: k })}>{n}</button>)}</div></section>
       <section><h2 className={H}>Queue rule</h2><p className="text-[14px] text-mute mb-2">What each bay works on next. You can change it for a single bay during the shift.</p><RulePicker value={rule} onPick={onRule} /></section>
-      <section><h2 className={H}>Weekly plan</h2><p className="text-[14px] text-mute mb-2">An extra challenge. Choose the day each order starts, then run five days. It has no Easy level.</p><button className="btn" onClick={onWeek}>Plan a week</button></section>
-      <section><h2 className={H}>Contracts</h2><p className="text-[14px] text-mute mb-2">Open them one by one as you earn stars, or have them all from the start.</p><div className="seg">{([['stars', 'Open with stars'], ['all', 'All open']] as const).map(([k, n]) => <button key={k} aria-pressed={play.gate === k} onClick={() => onPlay({ gate: k })}>{n}</button>)}</div>
+      <section><h2 className={H}>Weekly plan</h2><p className="text-[14px] text-mute mb-2">An extra challenge. Choose the day each order starts, then run five days. It has no Easy level. Free during the preview.</p><button className="btn" onClick={onWeek}>Plan a week</button></section>
+      <section><h2 className={H}>Contracts</h2><p className="text-[14px] text-mute mb-2">{platform.app ? 'They open one by one as you earn stars.' : 'Open them one by one as you earn stars, or have them all from the start.'}</p>{!platform.app && <div className="seg">{([['stars', 'Open with stars'], ['all', 'All open']] as const).map(([k, n]) => <button key={k} aria-pressed={play.gate === k} onClick={() => onPlay({ gate: k })}>{n}</button>)}</div>}
         <p className="text-[14px] mt-3">You have <b className="num">{totalStars(play)}</b> stars and <b className="num">{CONTRACT_ORDER.filter(i => isOpen(play, i)).length}</b> of {CONTRACT_ORDER.length} contracts open.</p>
         {wipe ? <div className="mt-2 rounded-xl border-2 border-line p-3"><p className="text-[15px] font-semibold">This clears your stars, best results and any shift in progress. Settings stay.</p><div className="flex gap-2 mt-2"><button className="btn flex-1" onClick={() => setWipe(false)}>Keep them</button><button className="btn flex-1 !text-bad" onClick={() => { onPlay({ best: {}, bestEasy: {}, opened: [], news: [], gate: 'stars', sim: null, rounds: [], contract: CONTRACT_ORDER[0] }); setWipe(false); }}>Clear</button></div></div> : <button className="btn mt-2" onClick={() => setWipe(true)}>Start progress over</button>}</section>
       <section><h2 className={H}>Tutorial</h2><p className="text-[14px] text-mute mb-2">Short popups that explain the shift and each bay once.</p><button className="btn" disabled={!play.tips.length} onClick={() => onPlay({ tips: [] })}>{play.tips.length ? 'Show it again' : 'On for the next shift'}</button></section>
+      {platform.share && <Copy save={play} onLoad={onPlay} />}
     </div>
     <details className="mt-7 border-t border-line pt-4"><summary className="btn inline-flex cursor-pointer">Shop numbers, advanced</summary>
     <p className="mt-3 max-w-[68ch]">Match the game to your own shop. Changed values turn blue, and clearing a box brings its default back. Profit targets adjust to your numbers, but stars only count with the defaults.</p>
@@ -67,6 +83,7 @@ export default function Settings({ cfg, rule, play, onPlay, onChange, onRule, on
       <section className="md:col-span-2"><h2 className={H}>Parts</h2><p className="text-[14px] text-mute">Time compares a part with a typical one: 0.6 takes 60% of the bay's seconds. Your own route sets its price from its bays and complexity.</p>
         <div className="grid md:grid-cols-2 gap-x-8 gap-y-1.5 mt-2">{parts.map(p => <div key={p} className="grid grid-cols-[repeat(3,minmax(0,1fr))] min-[350px]:grid-cols-[30px_minmax(0,1fr)_60px_62px_62px] sm:grid-cols-[30px_1fr_62px_66px_66px] items-end gap-2 text-[15px] font-semibold"><span className="self-center hidden min-[350px]:block"><PartIcon part={p} size={30} /></span><span className="leading-tight self-center col-span-full min-[350px]:col-span-1">{PARTS[p].name}</span><span><span className={`${th} block`}>Time, ×</span>{num(`${p}.time`)}</span><span><span className={`${th} block`}>Price, $</span>{num(`${p}.price`)}</span><span>{PARTS[p].kit ? null : <><span className={`${th} block whitespace-nowrap`}>Metal, $</span>{num(`${p}.material`)}</>}</span></div>)}</div></section>
     </div></details>
+    <p className="text-[14px] text-mute mt-5">{NAME} {VERSION}, preview</p>
     <div className="sticky -bottom-3 mt-4 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 px-4 sm:px-6 pt-3 pb-6 flex gap-2 rounded-b-2xl bg-white border-t border-line"><button className="btn !min-h-[54px]" disabled={!any} onClick={() => { onChange({}); onRule('fifo'); }}>Reset all</button><button className="btn go flex-1 !min-h-[54px] text-[17px] shadow-lg" onClick={onClose}>{isChanged() ? 'Use these values' : 'Done'}</button></div>
   </div></div>;
 }

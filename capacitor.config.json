@@ -1,0 +1,8 @@
+{
+  "appId": "com.shopfloorrush.game",
+  "appName": "Shop Floor Rush",
+  "webDir": "dist",
+  "backgroundColor": "#a7d489",
+  "android": { "minWebViewVersion": 111 },
+  "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }
+}

@@ -23,3 +23,14 @@ export function restore(text: string | null): Save {
     return all;
   } catch { return { ...fresh }; }
 }
+
+/** A copy for the player to keep. A shift in progress is left out. */
+export const copyOf = (s: Save) => JSON.stringify({ ...s, screen: 'setup', sim: null, rounds: [], next: null });
+/** Read such a copy. Null if it is not one, or if any part of it has the wrong shape, so a bad file can't break the game. */
+export function readCopy(text: string): Save | null {
+  let v: Record<string, unknown>; try { v = JSON.parse(text); } catch { return null; }
+  if (typeof v !== 'object' || v === null || v.v !== 1 || !v.best) return null;
+  const kind = (x: unknown) => (Array.isArray(x) ? 'array' : x === null ? 'null' : typeof x), out: Record<string, unknown> = { ...fresh };
+  for (const [k, old] of Object.entries(fresh)) { if (!(k in v)) continue; if (kind(v[k]) !== kind(old) && !(k === 'plan' && kind(v[k]) === 'object') && !(k === 'hand')) return null; out[k] = v[k]; }
+  return Object.assign(out, { screen: 'setup', sim: null, rounds: [], next: null }) as unknown as Save;
+}

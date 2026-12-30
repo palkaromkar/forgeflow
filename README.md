@@ -1,7 +1,10 @@
-# ForgeFlow, Phase 1 prototype
-Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spec.md` wins where the documents differ.
+# Shop Floor Rush
+(working name, was ForgeFlow)
+
+Solo manufacturing game for the web and Android, version 0.5, built from the plan in `docs/`. `docs/validation_and_lean_spec.md` wins where the documents differ.
 
 - `npm run dev` / `npm run build` (one self-contained `dist/index.html`)
+- Android: `npm run android` builds the test app. See `docs/mobile.md`.
 - `npm test` checks the engine; `npm run balance` prints bot results per contract and lean tool
 
 | File | Holds |
@@ -15,7 +18,8 @@ Solo web prototype built from the plan in `docs/`. `docs/validation_and_lean_spe
 | `src/Tour.tsx`, `src/tours.ts` | Tutorial popups, each shown once, and the rules for when |
 | `src/App.tsx` | Setup, shift, debrief |
 | `src/save.ts` | Save format and loading older saves |
-| `src/platform.ts` | The only file that touches the device: storage, vibration, background, back button |
+| `src/platform.ts` | The only file that touches the device: storage, vibration, background, back button, sharing a file. One version for the browser, one for the app |
+| `android/` | The Android app that wraps the web build |
 
 Cycle times, prices, defect rates and targets are our own balancing values, not from the documents.
 

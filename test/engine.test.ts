@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { moreFor, decline, CONTRACT_ORDER, WEEK, DAY, dayLoad, suggestPlan, forecast, dayOf, goalOf, type Plan } from '../src/engine.ts';
-import { restore, fresh } from '../src/save.ts';
+import { restore, fresh, copyOf, readCopy } from '../src/save.ts';
 import { isOpen, starsFor, totalStars } from '../src/unlock.ts';
 import { tourFor } from '../src/tours.ts';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -249,4 +249,12 @@ test('contracts open with stars, and never close again', () => {
   // Two stars on every open contract is always enough for the next one.
   for (let n = 2; n < CONTRACT_ORDER.length; n++) assert.ok(isOpen({ ...fresh, bestEasy: Object.fromEntries(CONTRACT_ORDER.slice(0, n).map(i => [i, r(2)])) }, CONTRACT_ORDER[n]));
   assert.deepEqual(restore('{"v":1,"best":{"3":{"profit":9,"stars":1}}}').opened, []);
+});
+
+test('a saved copy loads back, and a bad file never does', () => {
+  const mine = { ...fresh, best: { 0: { profit: 5, stars: 3 } }, tips: ['all'], level: 'normal' as const, screen: 'play' as const, sim: run({ contract: 0, seed: 1 }) };
+  assert.deepEqual(readCopy(copyOf(mine)), { ...mine, screen: 'setup', sim: null });
+  // Copies from an older version lack the newer fields.
+  assert.deepEqual(readCopy('{"v":1,"best":{}}'), { ...fresh, screen: 'setup' });
+  for (const bad of ['', 'hello', 'null', '[]', '{}', '{"v":2,"best":{}}', '{"v":1}', '{"v":1,"best":{},"tips":"all"}', '{"v":1,"best":{},"custom":null}']) assert.equal(readCopy(bad), null, bad);
 });

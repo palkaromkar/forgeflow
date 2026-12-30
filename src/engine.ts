@@ -1,4 +1,4 @@
-// ForgeFlow simulation engine. No DOM, no React. State is plain JSON.
+// Simulation engine. No DOM, no React. State is plain JSON.
 // 1 simulated second = 1 game second (docs/validation_and_lean_spec.md, section 3).
 
 export type StationId = 'cast' | 'forge' | 'lathe' | 'mill' | 'weld' | 'qc' | 'asm';
