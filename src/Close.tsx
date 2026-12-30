@@ -1,6 +1,6 @@
 // Close-ups of each machine at work, in the same view and style as the shop floor. The story and guide play them on a
 // loop, and the machine pages drive them from the game, so both always show the same machine.
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Band, Bar, Bolts, Box, Cyl, Front, Gauge, Hazard, PART_COLOUR, PartShape, Side, Soft, Top, Tower, U, Vents, iso, pts, shade } from './Art.tsx';
 import type { PartId } from './engine.ts';
 
@@ -9,9 +9,35 @@ const blend = (a: string, b: string, k: number) => { const n = (h: string, i: nu
 const seq = (n: number) => Array.from({ length: n }, (_, i) => i);
 /** Chips or sparks flying from a point in the shop. */
 export const Sparks = ({ at: [x, y], t, c = '#f59e0b', dir = 1, size = 1 }: { at: [number, number]; t: number; c?: string; dir?: number; size?: number }) => <g>{seq(9).map(i => { const k = (t * 2.2 + i / 9) % 1, a = -0.35 - (i % 5) * 0.32; return <circle key={i} cx={x + dir * Math.cos(a) * k * 26 * size} cy={y + (Math.sin(a) * k * 26 + k * k * 30) * size} r={(1.7 * (1 - k) + 0.4) * size} fill={c} opacity={1 - k} />; })}</g>;
+/** Set by a machine page that has just opened: the first picture shows the whole machine, then moves in. */
+export const Opening = createContext<{ done: boolean; /** True while the shift is paused. */ paused: () => boolean } | null>(null);
+const HOLD = 0.8, MOVE = 1.6;
+/** The far view, widened to the shape of the near one so the picture keeps its height. */
+const widen = (far: number[], near: number[]) => { const k = near[2] / near[3], w = Math.max(far[2], far[3] * k), h = w / k; return [far[0] + (far[2] - w) / 2, far[1] + (far[3] - h) / 2, w, h]; };
+/** Which part of the drawing to show. The move runs outside React, so it stays smooth. */
+function useZoom(far: string, near: string, zoom?: boolean) {
+  const o = useContext(Opening), ref = useRef<SVGSVGElement>(null), b = near.split(' ').map(Number);
+  const [a] = useState(() => (zoom && far && o && !o.done && !matchMedia('(prefers-reduced-motion: reduce)').matches ? widen(far.split(' ').map(Number), b) : null));
+  useEffect(() => {
+    if (!a || !o) { if (o && zoom && far) o.done = true; return; }
+    let id = 0, last = performance.now(), t = 0;
+    // Someone already working gets the close view sooner.
+    const hurry = () => { if (!o.paused()) t = Math.max(t, HOLD); };
+    const go = (now: number) => {
+      if (!o.paused()) t += Math.min(0.05, (now - last) / 1000); last = now;
+      const p = Math.max(0, Math.min(1, (t - HOLD) / MOVE)), e = p * p * (3 - 2 * p);
+      ref.current?.setAttribute('viewBox', a.map((v, i) => v + (b[i] - v) * e).join(' '));
+      if (p < 1) id = requestAnimationFrame(go); else o.done = true;
+    };
+    id = requestAnimationFrame(go); addEventListener('pointerdown', hurry);
+    return () => { cancelAnimationFrame(id); removeEventListener('pointerdown', hurry); };
+  }, []);
+  return { ref, viewBox: a ? a.join(' ') : zoom ? near : far };
+}
 /** The frame: a piece of shop floor with its joints and a yellow line round the machine. `near` moves in on the work. */
 function View({ label, far, near, zoom, w = 2.5, d = 1.5, children }: { label: string; far: string; near: string; zoom?: boolean; w?: number; d?: number; children: ReactNode }) {
-  return <svg viewBox={zoom ? near : far} className={zoom ? 'block w-full bg-[#ddd8cd] short:max-h-[84px]' : 'block w-full h-full bg-[#ddd8cd]'} role="img" aria-label={label} style={zoom ? undefined : { overflow: 'visible' }}>
+  const box = useZoom(far, near, zoom);
+  return <svg {...box} className={zoom ? 'block w-full bg-[#ddd8cd] short:max-h-[84px]' : 'block w-full h-full bg-[#ddd8cd]'} role="img" aria-label={label} style={zoom ? undefined : { overflow: 'visible' }}>
     <rect x="-1500" y="-1500" width="3000" height="3000" fill="#ddd8cd" />{seq(15).map(i => <path key={i} d={`M${iso(-9 + i * 1.6, -9).join(' ')}L${iso(-9 + i * 1.6, 13).join(' ')}M${iso(-9, -9 + i * 1.6).join(' ')}L${iso(13, -9 + i * 1.6).join(' ')}`} stroke="#c9c3b6" strokeWidth="1" />)}
     <polygon points={pts([-0.35, -0.35], [w + 0.35, -0.35], [w + 0.35, d + 0.4], [-0.35, d + 0.4])} fill="#ebe7de" stroke="#eab308" strokeWidth="3" /><Soft x={0} y={0} w={w} d={d} />{children}</svg>;
 }
