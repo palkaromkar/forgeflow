@@ -12,6 +12,7 @@ Solo manufacturing game for the web and Android, version 0.5, built from the pla
 | `src/engine.ts` | The simulation: parts, routes, contracts, costs, defects, lean tools, report. No UI, JSON state, so it can move to a server for team rooms. |
 | `src/Campus.tsx` | Isometric campus, pan and zoom, station labels |
 | `src/Tolerance.tsx` | Workbench drawings, magnified limits, fit diagram and QC charts |
+| `src/machines.ts`, `src/Scenes.tsx`, `src/Story.tsx` | What each machine does in plain words, its moving picture, the opening story and the machine guide. A later pack adds its machines and its own story here |
 | `src/Bench.tsx` | Six hands-on workbenches and the changeover view |
 | `src/Vsm.tsx` | Value stream map with the standard symbols, drawn top to bottom on narrow screens so it always fits |
 | `src/Plan.tsx` | Weekly plan: order book, capacity grid, plan against actual |
@@ -29,12 +30,12 @@ Order arrives → it starts at the first bay by itself (Settings can hand this t
 | Part | Route |
 |---|---|
 | Spacer Bushing | Lathe → QC |
-| Mounting Plate | VMC → QC |
+| Mounting Plate | CNC mill → QC |
 | Gear Shaft | Forging → Lathe → QC |
 | Chassis Bracket | Forging → Welding → QC |
-| Hydraulic Flange | Casting → VMC → QC |
-| Gearbox Housing | Casting → VMC → QC |
-| Gearbox | Housing (Casting → VMC) + shaft (Forging → Lathe) → Assembly → QC |
+| Hydraulic Flange | Casting → CNC mill → QC |
+| Gearbox Housing | Casting → CNC mill → QC |
+| Gearbox | Housing (Casting → CNC mill) + shaft (Forging → Lathe) → Assembly → QC |
 | Valve Body | Casting → Lathe → Welding → QC |
 
 Players can also build their own route. `setCustom` turns it into a part and a contract, and works out price, demand and target.
@@ -55,7 +56,7 @@ Opened from Settings. It has no Easy level. The player gives each order a start 
 Android and iOS packaging: [docs/mobile.md](docs/mobile.md).
 
 ## Lean tools
-One-piece flow, Kanban, Jidoka, SMED, poka-yoke, TPM, cell layout and heijunka. Round 2 allows two, round 3 allows four. The debrief suggests three, ranked by replaying the same shift on Auto-Run with each tool added, and lists all eight on request. Everything else sits in a closed full report.
+One-piece flow, Kanban, Jidoka, SMED, poka-yoke, TPM, cell layout and heijunka. Round 2 allows two, round 3 allows four. The debrief suggests three, ranked by replaying the same shift with every machine on automatic with each tool added, and lists all eight on request. Everything else sits in a closed full report.
 
 Bays follow a queue rule (first in, earliest due date, premium then due date, shortest job or same setup), set for the shop and changeable per bay. It is a standing setting: the debrief only mentions it when another rule would have earned clearly more.
 

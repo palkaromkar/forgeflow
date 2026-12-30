@@ -12,7 +12,7 @@ export const STATIONS: Record<StationId, { name: string; rate: number; auto: num
   cast: { name: 'Casting', rate: 1.5, auto: 12, hands: 14, fail: 0.12 },
   forge: { name: 'Forging', rate: 1.8, auto: 8, hands: 9, fail: 0.08 },
   lathe: { name: 'Lathe', rate: 2.0, auto: 10, hands: 12, fail: 0.06 },
-  mill: { name: 'VMC', rate: 2.2, auto: 11, hands: 13, fail: 0.07 },
+  mill: { name: 'CNC mill', rate: 2.2, auto: 11, hands: 13, fail: 0.07 },
   weld: { name: 'Welding', rate: 1.6, auto: 9, hands: 11, fail: 0.09 },
   qc: { name: 'QC', rate: 1.0, auto: 4, hands: 4, fail: 0 },
   asm: { name: 'Assembly', rate: 1.4, auto: 9, hands: 11, fail: 0.06 },
@@ -67,19 +67,19 @@ export interface Job { part: PartId; qty: number; due: number; flex?: boolean; r
 export type Plan = (number | null)[];
 // orders: part, qty, arrival (share of shift), time allowed (share of shift). The last order of tier 2+ is a rush job.
 export const CONTRACTS: Contract[] = [
-  { name: 'Bushing run', bays: ['lathe', 'qc'], stars: 1, blurb: 'One machine, one part. Watch tool wear.', hands: 'lathe', target: 690,
+  { name: 'Bushing run', bays: ['lathe', 'qc'], stars: 1, blurb: 'One machine, one simple part. A good place to start.', hands: 'lathe', target: 690,
     orders: [['bushing', 4, 0, 0.4], ['bushing', 4, 0.14, 0.5], ['bushing', 4, 0.34, 0.48], ['bushing', 4, 0.5, 0.46]] },
   { name: 'Forged shafts', bays: ['forge', 'lathe', 'qc'], stars: 2, blurb: 'Two parts share the lathe, so changeovers start to bite.', hands: 'forge', target: 490, breakdown: true,
     orders: [['shaft', 3, 0, 0.5], ['bushing', 3, 0.04, 0.45], ['shaft', 3, 0.2, 0.62], ['bushing', 2, 0.38, 0.52], ['shaft', 1, 0.52, 0.4]] },
   { name: 'Chassis brackets', bays: ['forge', 'lathe', 'weld', 'qc'], stars: 3, blurb: 'Routes branch after the forge. Keep both sides fed.', hands: 'weld', target: 740, breakdown: true,
     orders: [['bracket', 3, 0, 0.42], ['shaft', 3, 0.05, 0.5], ['bracket', 3, 0.25, 0.48], ['bushing', 3, 0.3, 0.45], ['shaft', 2, 0.5, 0.36]] },
-  { name: 'Hydraulic flanges', bays: ['cast', 'forge', 'lathe', 'mill', 'qc'], stars: 4, blurb: 'Porosity hides until QC, after the VMC has paid for it.', hands: 'cast', target: 640, breakdown: true,
+  { name: 'Hydraulic flanges', bays: ['cast', 'forge', 'lathe', 'mill', 'qc'], stars: 4, blurb: 'Porosity hides until QC, after the CNC mill has already worked on it.', hands: 'cast', target: 640, breakdown: true,
     orders: [['flange', 3, 0, 0.45], ['bushing', 2, 0.05, 0.4], ['flange', 3, 0.2, 0.62], ['shaft', 2, 0.35, 0.55], ['flange', 1, 0.5, 0.45]] },
   { name: 'Valve bodies', bays: ['cast', 'forge', 'lathe', 'weld', 'qc'], stars: 5, blurb: 'Every bay, high margins, long routes.', hands: 'lathe', target: 860, breakdown: true,
     orders: [['valve', 3, 0, 0.55], ['bracket', 3, 0.04, 0.45], ['valve', 2, 0.22, 0.58], ['shaft', 2, 0.36, 0.45], ['bracket', 1, 0.52, 0.3]] },
-  { name: 'Milled plates', bays: ['mill', 'qc'], stars: 1, blurb: 'Set the work zero on the VMC, then keep the feed steady.', hands: 'mill', target: 680,
+  { name: 'Milled plates', bays: ['mill', 'qc'], stars: 1, blurb: 'Cut a pocket into each steel plate on the CNC mill.', hands: 'mill', target: 680,
     orders: [['plate', 4, 0, 0.4], ['plate', 4, 0.12, 0.5], ['plate', 3, 0.34, 0.45], ['plate', 3, 0.52, 0.4]] },
-  { name: 'Gearbox sets', bays: ['cast', 'forge', 'lathe', 'mill', 'qc'], stars: 4, blurb: 'Cast housings for the VMC, forged shafts for the lathe, one QC bench.', hands: 'mill', target: 680, breakdown: true,
+  { name: 'Gearbox sets', bays: ['cast', 'forge', 'lathe', 'mill', 'qc'], stars: 4, blurb: 'Cast housings for the CNC mill, forged shafts for the lathe, one QC bench.', hands: 'mill', target: 680, breakdown: true,
     orders: [['housing', 3, 0, 0.5], ['shaft', 3, 0.04, 0.5], ['housing', 3, 0.22, 0.58], ['plate', 2, 0.3, 0.45], ['shaft', 2, 0.4, 0.48], ['plate', 1, 0.55, 0.35]] },
   { name: 'Gearbox assembly', bays: ['cast', 'mill', 'forge', 'lathe', 'asm', 'qc'], stars: 5, blurb: 'Every gearbox needs one housing and one shaft. If either is late, assembly stops.', hands: 'asm', target: 1340, breakdown: true,
     orders: [['gearbox', 2, 0, 0.6], ['gearbox', 2, 0.05, 0.75], ['bushing', 2, 0.12, 0.5], ['gearbox', 2, 0.2, 0.78], ['gearbox', 1, 0.34, 0.6]] },
@@ -150,7 +150,7 @@ export interface Short { housing: number; shaft: number; both: number }
 export interface Sim {
   vsm: Record<string, Stream>; qc: Record<Verdict, number>;
   contract: number; seed: number; T: number; t: number; over: boolean; tools: Tools; cap: number; round: number;
-  plan?: Plan; calm?: boolean; easy?: boolean; /** Rush orders the player turned down. */ declined?: number[];
+  plan?: Plan; calm?: boolean; easy?: boolean; /** Rush orders the player turned down. */ declined?: number[]; /** Machines where the player has made a part, and a good part, this shift. */ tried?: StationId[]; proved?: StationId[];
   orders: Order[]; units: Unit[]; st: Record<StationId, Station>; nextUnit: number; relSeq: number; lastFeed: number;
   m: { wipT: number; shipped: number; late: number; revenue: number; penalty: number; material: number; machine: number; rework: number; fluid: number; leadSum: number; vaSum: number; released: number; reworked: number; scrapped: number; wasted: number; wastedRuns: number; joined: number; jidoka: number; changes: number; moveT: number; dist: number; finds: Partial<Record<Defect, number>>; meas: Measure[]; scrapBy: Partial<Record<PartId, number>>; /** Seconds Assembly stood with an order to build, by what was missing. */ short?: Short; /** Random defects so far, counted on Easy only. */ unlucky?: number };
   events: Ev[]; seq: number;
@@ -498,7 +498,7 @@ export function report(s: Sim): Report {
     // Shops plan OEE around the time a machine has work. Time with nothing to do is loading, not OEE.
     const planned = Math.max(0.1, t - x.starved), avail = Math.min(1, busy / planned), perf = busy ? Math.min(1, x.ideal / busy) : 0;
     // Where the rest of the shift went, largest first.
-    const loss = ([['Changeovers', x.setup], ['Repairs and tool changes', x.down], ['Next bay full', x.blocked], ['Waiting for you', x.wait], ['Slower than Auto-Run', busy * (1 - perf)], ['Defects', busy * perf * (1 - fpy)]] as [string, number][]).map(([k, v]): [string, number] => [k, v / planned]).sort((a, b) => b[1] - a[1])[0];
+    const loss = ([['Changeovers', x.setup], ['Repairs and tool changes', x.down], ['Next bay full', x.blocked], ['Waiting for you', x.wait], ['Slower than automatic', busy * (1 - perf)], ['Defects', busy * perf * (1 - fpy)]] as [string, number][]).map(([k, v]): [string, number] => [k, v / planned]).sort((a, b) => b[1] - a[1])[0];
     return { id, loaded: planned / t, avail, perf, loss, fpy, oee: avail * perf * fpy, va: x.va, setup: x.setup, rework: x.rework, per: (busy + x.setup) / Math.max(1, n), avgQ: x.qT / t, maxQ: x.maxQ, queue: x.qT / Math.max(1, x.runs), work: busy / Math.max(1, x.runs), pallet: x.outT / Math.max(1, x.runs), util: (busy + x.setup + x.down) / t };
   });
   // The bay that needed the most time per ordered part, which is the bar the debrief draws longest.
@@ -597,10 +597,10 @@ const prop = <K extends string>(key: string, label: string, unit: string, min: n
 for (const id of IDS) {
   const x = STATIONS[id];
   if (id === 'qc') field('qc.auto', 'QC inspection time', 's', 1, 60, 1, () => x.auto, v => { x.auto = x.hands = v; });
-  else { prop(`${id}.auto`, `${x.name} Auto-Run cycle`, 's', 2, 60, 1, x, 'auto'); prop(`${id}.hands`, `${x.name} hands-on cycle`, 's', 2, 60, 1, x, 'hands'); prop(`${id}.fail`, `${x.name} defect rate`, '%', 0, 50, 1, x, 'fail', 100); }
+  else { prop(`${id}.auto`, `${x.name} automatic cycle`, 's', 2, 60, 1, x, 'auto'); prop(`${id}.hands`, `${x.name} hands-on cycle`, 's', 2, 60, 1, x, 'hands'); prop(`${id}.fail`, `${x.name} defect rate`, '%', 0, 50, 1, x, 'fail', 100); }
   prop(`${id}.rate`, `${x.name} running cost`, '$/s', 0, 20, 0.1, x, 'rate');
 }
-prop('setup.auto', 'Changeover on Auto-Run', 's', 0, 60, 1, TIMES, 'setupAuto');
+prop('setup.auto', 'Changeover, automatic', 's', 0, 60, 1, TIMES, 'setupAuto');
 prop('setup.hands', 'Changeover by hand', 's', 0, 60, 1, TIMES, 'setupHands');
 field('smed', 'SMED cuts changeovers by', '%', 0, 95, 5, () => 100 - TIMES.smed * 100, v => { TIMES.smed = 1 - v / 100; });
 field('poka', 'Poka-yoke cuts defects by', '%', 0, 100, 5, () => 100 - TIMES.poka * 100, v => { TIMES.poka = 1 - v / 100; });
